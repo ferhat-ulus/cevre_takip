@@ -1,0 +1,167 @@
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import PlatformLayout from '@/layouts/PlatformLayout.vue';
+
+defineOptions({ layout: PlatformLayout });
+const props = defineProps({ offer: Object, priceHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array });
+const page = usePage();
+const isEditing = computed(() => Boolean(props.offer?.id));
+const form = useForm(props.offer ? { ...props.offer } : {
+    firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
+    contact_name: '', contact_phone: '', contact_email: '', address: '', tags: [],
+    source_type: 'web', source_detail: '', inquiry_date: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
+    sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', sync_firm_name: false,
+});
+const followUpTouched = ref(false);
+const priceRevealed = ref(!isEditing.value);
+const firmQuery = ref('');
+const tagQuery = ref('');
+const filteredTags = computed(() => {
+    const query = tagQuery.value.trim().toLocaleLowerCase('tr-TR');
+    return props.tags.filter(tag => !query || tag.toLocaleLowerCase('tr-TR').includes(query));
+});
+const firmOptions = computed(() => {
+    const query = firmQuery.value.trim().toLocaleLowerCase('tr-TR');
+    return props.firms.filter(firm => !query || firm.name.toLocaleLowerCase('tr-TR').includes(query)).slice(0, 80);
+});
+const vatAmount = computed(() => form.net_amount === '' || form.net_amount === null ? null : Math.round(Number(form.net_amount || 0) * 20) / 100);
+const grossAmount = computed(() => vatAmount.value === null ? null : Math.round((Number(form.net_amount || 0) + vatAmount.value) * 100) / 100);
+const sourceDetailLabel = computed(() => ({ person: 'Kişi adı', business: 'İşletme adı', other: 'Kaynak açıklaması' }[form.source_type] || 'Kaynak ayrıntısı'));
+const positiveMissing = computed(() => {
+    if (form.status !== 'olumlu') return [];
+    const required = [
+        ['customer_name', 'Unvan'], ['tax_office', 'Vergi dairesi'], ['tax_number', 'Vergi numarası'],
+        ['contact_name', 'İletişim kişisi'], ['contact_phone', 'Telefon'], ['contact_email', 'E-posta'], ['address', 'Adres'],
+    ];
+    return required.filter(([key]) => !String(form[key] ?? '').trim()).map(([, label]) => label);
+});
+
+const addDays = (date, count) => {
+    if (!date) return '';
+    const next = new Date(`${date}T12:00:00`);
+    next.setDate(next.getDate() + count);
+    return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+};
+watch(() => form.sent_date, (date, previous) => {
+    if (!date || !previous || !followUpTouched.value) form.follow_up_date = date ? addDays(date, 7) : '';
+});
+
+const chooseFirm = () => {
+    const firm = props.firms.find(item => String(item.id) === String(form.firm_id));
+    if (!firm) return;
+    form.customer_type = 'existing';
+    form.customer_name = firm.name || '';
+    form.tax_office = firm.tax_office || '';
+    form.tax_number = firm.tax_number || '';
+    form.contact_name = firm.contact_name || '';
+    form.contact_phone = firm.contact_phone || '';
+    form.contact_email = firm.contact_email || '';
+    form.address = firm.address || '';
+};
+const chooseProspect = () => {
+    form.firm_id = null;
+    form.customer_type = 'prospect';
+};
+const setSentToday = () => {
+    const now = new Date();
+    form.sent_date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    followUpTouched.value = false;
+    form.follow_up_date = addDays(form.sent_date, 7);
+};
+const submit = () => {
+    if (form.sent_date && !form.follow_up_date) form.follow_up_date = addDays(form.sent_date, 7);
+    if (isEditing.value) form.put(`/api/teklifler/${props.offer.id}`);
+    else form.post('/api/teklifler');
+};
+const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Number(value || 0));
+</script>
+
+<template>
+    <Head :title="isEditing ? 'Teklifi Düzenle' : 'Yeni Teklif'" />
+    <div class="mx-auto max-w-4xl space-y-5">
+        <header class="flex flex-wrap items-center justify-between gap-3">
+            <div><p class="text-xs font-bold uppercase tracking-widest text-brand-700 dark:text-brand-400">Teklif Takip</p><h1 class="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white">{{ isEditing ? 'Teklif kaydını düzenle' : 'Yeni teklif kaydı' }}</h1><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Cari bilgiler olumlu sonuç aşamasına kadar boş bırakılabilir.</p></div>
+            <Link href="/teklif-takip" class="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Listeye dön</Link>
+        </header>
+        <p v-if="page.props.flash?.success" class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">{{ page.props.flash.success }}</p>
+
+        <form class="space-y-5" @submit.prevent="submit">
+            <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
+                <h2 class="font-bold text-slate-900 dark:text-white">Müşteri ve cari bilgiler</h2>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', form.customer_type === 'existing' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200']" @click="form.customer_type = 'existing'; form.firm_id = null">Mevcut tesis</button>
+                    <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', form.customer_type === 'prospect' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200']" @click="chooseProspect">Yeni müşteri adayı</button>
+                </div>
+                <div v-if="form.customer_type === 'existing'" class="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Tesis ara<input v-model="firmQuery" type="search" placeholder="Tesis adının bir kısmını yazın" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Mevcut tesis<select v-model="form.firm_id" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white" @change="chooseFirm"><option :value="null">Tesis seçin</option><option v-for="firm in firmOptions" :key="firm.id" :value="firm.id">{{ firm.name }}</option></select></label>
+                </div>
+                <p v-if="form.errors.firm_id" class="mt-2 text-xs text-rose-600">Mevcut tesis seçin veya yeni müşteri adayı seçeneğine geçin.</p>
+                <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Ticari unvan <span class="text-rose-600">*</span><input v-model="form.customer_name" maxlength="255" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Vergi dairesi<input v-model="form.tax_office" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Vergi numarası<input v-model="form.tax_number" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İletişim kişisi<input v-model="form.contact_name" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Telefon<input v-model="form.contact_phone" type="tel" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">E-posta<input v-model="form.contact_email" type="email" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Adres<textarea v-model="form.address" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea></label>
+                </div>
+                <p v-if="form.firm_id" class="mt-3 text-xs text-slate-500 dark:text-slate-400">Unvan düzeltmesi varsayılan olarak yalnızca bu teklif kaydında kalır.</p>
+                <label v-if="form.firm_id" class="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-200"><input v-model="form.sync_firm_name" type="checkbox" class="mt-0.5 rounded"><span>Unvan düzeltmesini bağlı tesis kaydına da uygula.</span></label>
+                <p v-if="form.firm_id && form.status === 'olumlu'" class="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">Olumlu olarak kaydedildiğinde tamamlanan cari, iletişim ve adres bilgileri bağlı tesis kaydına aktarılır. Unvan yalnızca yukarıdaki seçenek işaretliyse güncellenir.</p>
+                <p v-if="form.errors.customer_name" class="mt-2 text-xs text-rose-600">{{ form.errors.customer_name }}</p>
+            </section>
+
+            <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
+                <h2 class="font-bold text-slate-900 dark:text-white">Teklif konusu ve kaynak</h2>
+                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">En az bir konu etiketi seçilmelidir.</p>
+                <input v-model="tagQuery" type="search" placeholder="Etiketlerde ara" class="mt-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                <div class="mt-3 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto rounded-lg border border-slate-200 p-3 sm:grid-cols-2 dark:border-slate-700">
+                    <label v-for="tag in filteredTags" :key="tag" class="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200"><input v-model="form.tags" type="checkbox" :value="tag" class="mt-0.5 rounded"><span>{{ tag }}</span></label>
+                </div>
+                <p v-if="form.errors.tags" class="mt-2 text-xs text-rose-600">En az bir geçerli etiket seçin.</p>
+                <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Ulaşım kaynağı<select v-model="form.source_type" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="source in sourceOptions" :key="source.value" :value="source.value">{{ source.label }}</option></select></label>
+                    <label v-if="form.source_type !== 'web'" class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ sourceDetailLabel }}<input v-model="form.source_detail" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                </div>
+                <p v-if="form.errors.source_detail" class="mt-2 text-xs text-rose-600">{{ form.errors.source_detail }}</p>
+            </section>
+
+            <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
+                <h2 class="font-bold text-slate-900 dark:text-white">Tarih ve sorumlu</h2>
+                <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İlk temas tarihi *<input v-model="form.inquiry_date" type="date" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Teklif gönderim tarihi<input v-model="form.sent_date" type="date" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Sonraki takip tarihi<input v-model="form.follow_up_date" type="date" :min="form.sent_date || undefined" @input="followUpTouched = true" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><span v-if="form.sent_date" class="mt-1 block font-normal">Gönderimden 7 gün sonrası otomatik önerilir.</span></label>
+                    <button v-if="!form.sent_date" type="button" class="text-left text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="setSentToday">Teklif bugün gönderildi olarak işaretle</button>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Teklifi hazırlayan kişi<select v-model="form.preparer_id" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option :value="null" disabled>Kişi seçin</option><option v-for="person in preparers" :key="person.id" :value="person.id">{{ person.name }}</option></select></label>
+                </div>
+            </section>
+
+            <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
+                <h2 class="font-bold text-slate-900 dark:text-white">Fiyat ve sonuç</h2>
+                <div class="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        <div class="flex items-center justify-between gap-2"><label for="offer-net-amount">KDV hariç tutar</label><button v-if="isEditing && form.net_amount !== null && form.net_amount !== ''" type="button" class="text-brand-700 underline dark:text-brand-300" :aria-label="priceRevealed ? 'Fiyatı gizle' : 'Fiyatı göster'" @click="priceRevealed = !priceRevealed">{{ priceRevealed ? 'Gizle' : 'Fiyatı göster' }}</button></div>
+                        <input v-if="priceRevealed || !isEditing || form.net_amount === null || form.net_amount === ''" id="offer-net-amount" v-model="form.net_amount" type="number" min="0" step="0.01" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                        <div v-else class="mt-1 rounded-lg border border-slate-300 bg-slate-50 p-2.5 text-sm tracking-widest text-slate-400 dark:border-slate-600 dark:bg-slate-800">••••••</div>
+                    </div>
+                    <div class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p class="text-xs text-slate-500">%20 KDV</p><p class="mt-1 font-semibold text-slate-800 dark:text-white">{{ vatAmount === null ? '—' : formatMoney(vatAmount) }}</p></div>
+                    <div class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p class="text-xs text-slate-500">KDV dâhil toplam</p><p class="mt-1 font-semibold text-slate-800 dark:text-white">{{ grossAmount === null ? '—' : formatMoney(grossAmount) }}</p></div>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Durum<select v-model="form.status" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="status in statusOptions" :key="status.value" :value="status.value">{{ status.label }}</option></select></label>
+                </div>
+                <p v-if="positiveMissing.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">Olumlu sonuç için şu bilgileri tamamlayın: {{ positiveMissing.join(', ') }}.</p>
+                <p v-if="form.errors.status" class="mt-2 text-xs text-rose-600">{{ form.errors.status }}</p>
+            </section>
+
+            <section v-if="priceHistory?.length" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
+                <div class="flex items-center justify-between gap-2"><h2 class="font-bold text-slate-900 dark:text-white">Fiyat değişiklik geçmişi</h2><button type="button" class="text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="priceRevealed = !priceRevealed">{{ priceRevealed ? 'Fiyatları gizle' : 'Fiyatları göster' }}</button></div>
+                <ul v-if="priceRevealed" class="mt-3 space-y-2 text-sm"><li v-for="(entry, index) in priceHistory" :key="index" class="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-700"><span>{{ entry.changed_by || 'Kullanıcı' }} · {{ entry.changed_at ? new Date(entry.changed_at).toLocaleString('tr-TR') : '' }}</span><span>{{ entry.old_net_amount === null ? 'Yeni fiyat' : formatMoney(entry.old_net_amount) }} → {{ entry.new_net_amount === null ? 'Silindi' : formatMoney(entry.new_net_amount) }}</span></li></ul>
+                <p v-else class="mt-3 text-sm tracking-widest text-slate-400">••••••••••••••</p>
+            </section>
+
+            <div class="flex flex-wrap items-center justify-end gap-3 pb-4"><p v-if="form.errors && Object.keys(form.errors).length" class="mr-auto text-sm text-rose-600">Eksik veya hatalı alanları kontrol edin.</p><Link href="/teklif-takip" class="rounded-lg border border-slate-300 px-4 py-2.5 font-semibold dark:border-slate-600">Vazgeç</Link><button type="submit" :disabled="form.processing || positiveMissing.length > 0" class="rounded-lg bg-brand-600 px-5 py-2.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{{ form.processing ? 'Kaydediliyor…' : 'Teklifi kaydet' }}</button></div>
+        </form>
+    </div>
+</template>

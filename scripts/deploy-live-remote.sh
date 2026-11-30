@@ -22,7 +22,7 @@ migration_files="$(grep '^database/migrations/' <<< "$incoming_files" || true)"
 while IFS= read -r migration; do
     [[ -z "$migration" ]] && continue
     case "$migration" in
-        database/migrations/2026_11_27_090000_add_request_reason_to_visit_approval_requests.php|database/migrations/2026_11_30_090000_create_personal_work_plans_table.php) ;;
+        database/migrations/2026_11_27_090000_add_request_reason_to_visit_approval_requests.php|database/migrations/2026_11_30_090000_create_personal_work_plans_table.php|database/migrations/2026_11_30_150000_create_offer_tracking_tables.php) ;;
         *)
             echo "An unreviewed database migration is present. Deployment stopped for manual review:" >&2
             printf '%s\n' "$migration" >&2

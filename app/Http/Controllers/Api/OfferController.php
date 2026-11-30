@@ -1,0 +1,307 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Firm;
+use App\Models\Offer;
+use App\Models\OfferPriceHistory;
+use App\Models\User;
+use App\Services\ComplianceEngine;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+
+class OfferController extends Controller
+{
+    private const SOURCES = ['web', 'person', 'business', 'other'];
+    private const STATUSES = ['olumlu', 'olumsuz', 'bekleniyor', 'iptal'];
+
+    public function index(Request $request)
+    {
+        $today = CarbonImmutable::today('Europe/Istanbul');
+        $weekStart = $today->startOfWeek(CarbonImmutable::MONDAY)->toDateString();
+        $weekEnd = $today->endOfWeek(CarbonImmutable::SUNDAY)->toDateString();
+        $base = Offer::query()->with('preparer:id,name');
+        $active = (clone $base)->where('status', 'bekleniyor');
+
+        $followups = (clone $active)->whereNotNull('follow_up_date')->whereDate('follow_up_date', '<=', $today)
+            ->orderBy('follow_up_date')->get();
+        $weekly = (clone $base)->whereNotNull('sent_date')->whereBetween('sent_date', [$weekStart, $weekEnd])
+            ->orderBy('sent_date')->orderBy('customer_name')->get();
+        $all = (clone $base)->orderByDesc('updated_at')->get();
+
+        return Inertia::render('TeklifTakip', [
+            'weekStart' => $weekStart,
+            'weekEnd' => $weekEnd,
+            'weekSentCount' => (clone $base)->whereNotNull('sent_date')->whereBetween('sent_date', [$weekStart, $weekEnd])->count(),
+            'followupDueCount' => (clone $active)->whereNotNull('follow_up_date')->whereDate('follow_up_date', $today)->count(),
+            'followupOverdueCount' => (clone $active)->whereNotNull('follow_up_date')->whereDate('follow_up_date', '<', $today)->count(),
+            'followups' => $followups->map(fn (Offer $offer) => $this->serialize($offer, $today))->values(),
+            'weeklyOffers' => $weekly->map(fn (Offer $offer) => $this->serialize($offer, $today))->values(),
+            'offers' => $all->map(fn (Offer $offer) => $this->serialize($offer, $today))->values(),
+            'tags' => config('offer_tags'),
+            'sourceOptions' => $this->sourceOptions(),
+            'statusOptions' => $this->statusOptions(),
+        ]);
+    }
+
+    public function create()
+    {
+        return Inertia::render('TeklifTakipForm', $this->formData());
+    }
+
+    public function edit(Offer $offer)
+    {
+        $offer->load(['priceHistory.user:id,name']);
+        $values = $offer->only([
+            'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number',
+            'contact_name', 'contact_phone', 'contact_email', 'address', 'tags',
+            'source_type', 'source_detail', 'inquiry_date', 'sent_date', 'follow_up_date',
+            'preparer_id', 'status', 'net_amount',
+        ]);
+        $values['sync_firm_name'] = false;
+
+        return Inertia::render('TeklifTakipForm', $this->formData($values, $offer->priceHistory->map(fn ($history) => [
+            'old_net_amount' => $history->old_net_amount,
+            'new_net_amount' => $history->new_net_amount,
+            'changed_at' => $history->created_at?->toIso8601String(),
+            'changed_by' => $history->user?->name,
+        ])->values()->all()));
+    }
+
+    public function store(Request $request)
+    {
+        $values = $this->validated($request);
+        $values['created_by'] = $request->user()->id;
+        $offer = DB::transaction(function () use ($values, $request) {
+            $syncName = !empty($values['sync_firm_name']);
+            unset($values['sync_firm_name']);
+            if ($values['status'] === 'olumlu' && empty($values['firm_id'])) {
+                $firm = $this->createFirmFromOffer($values, $request->user());
+                $values['firm_id'] = $firm->id;
+                $values['customer_type'] = 'existing';
+            } elseif (!empty($values['firm_id'])) {
+                if ($syncName) $this->syncFirmName($values['firm_id'], $values['customer_name'], $request->user()->name);
+                if ($values['status'] === 'olumlu') $this->syncFirmDetails($values['firm_id'], $values, $request->user()->name);
+            }
+            return Offer::create($values);
+        });
+
+        return redirect()->route('offers.edit', $offer)->with('success', 'Teklif kaydı oluşturuldu.');
+    }
+
+    public function update(Request $request, Offer $offer)
+    {
+        $values = $this->validated($request);
+
+        DB::transaction(function () use ($request, $offer, $values): void {
+            $locked = Offer::query()->lockForUpdate()->findOrFail($offer->id);
+            $this->requireCompleteCustomerForPositive($values);
+
+            $oldAmount = $locked->net_amount === null ? null : number_format((float) $locked->net_amount, 2, '.', '');
+            $newAmount = ($values['net_amount'] ?? null) === null ? null : number_format((float) $values['net_amount'], 2, '.', '');
+            if ($oldAmount !== $newAmount) {
+                OfferPriceHistory::create([
+                    'offer_id' => $locked->id,
+                    'old_net_amount' => $oldAmount,
+                    'new_net_amount' => $newAmount,
+                    'changed_by' => $request->user()->id,
+                ]);
+            }
+
+            if ($locked->firm_id && !empty($values['sync_firm_name'])) {
+                $this->syncFirmName($locked->firm_id, $values['customer_name'], $request->user()->name);
+            }
+            if ($values['status'] === 'olumlu') {
+                if (!$locked->firm_id) {
+                    $firm = $this->createFirmFromOffer($values, $request->user());
+                    $values['firm_id'] = $firm->id;
+                    $values['customer_type'] = 'existing';
+                } else {
+                    $this->syncFirmDetails($locked->firm_id, $values, $request->user()->name);
+                }
+            }
+
+            unset($values['sync_firm_name']);
+            $locked->fill($values)->save();
+        });
+
+        return redirect()->route('offers.index')->with('success', 'Teklif kaydı güncellendi.');
+    }
+
+    private function validated(Request $request): array
+    {
+        $validated = $request->validate([
+            'firm_id' => ['nullable', 'required_if:customer_type,existing', 'string', 'exists:firms,id'],
+            'customer_type' => ['required', Rule::in(['existing', 'prospect'])],
+            'customer_name' => ['required', 'string', 'max:255'],
+            'tax_office' => ['nullable', 'string', 'max:150'],
+            'tax_number' => ['nullable', 'string', 'max:32'],
+            'contact_name' => ['nullable', 'string', 'max:180'],
+            'contact_phone' => ['nullable', 'string', 'max:50'],
+            'contact_email' => ['nullable', 'email', 'max:255'],
+            'address' => ['nullable', 'string', 'max:2000'],
+            'tags' => ['required', 'array', 'min:1'],
+            'tags.*' => ['required', 'string', 'distinct', Rule::in(config('offer_tags'))],
+            'source_type' => ['required', Rule::in(self::SOURCES)],
+            'source_detail' => ['nullable', 'string', 'max:255'],
+            'inquiry_date' => ['required', 'date_format:Y-m-d'],
+            'sent_date' => ['nullable', 'date_format:Y-m-d'],
+            'follow_up_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:sent_date'],
+            'preparer_id' => ['required', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('active', true))],
+            'status' => ['required', Rule::in(self::STATUSES)],
+            'net_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'sync_firm_name' => ['nullable', 'boolean'],
+        ]);
+
+        if ($validated['source_type'] !== 'web' && blank($validated['source_detail'] ?? null)) {
+            throw ValidationException::withMessages(['source_detail' => 'Seçilen ulaşım kaynağı için ad veya açıklama girin.']);
+        }
+        if (!empty($validated['sent_date']) && empty($validated['follow_up_date'])) {
+            $validated['follow_up_date'] = CarbonImmutable::parse($validated['sent_date'])->addDays(7)->toDateString();
+        }
+
+        $this->requireCompleteCustomerForPositive($validated);
+
+        return $validated;
+    }
+
+    private function requireCompleteCustomerForPositive(array $values): void
+    {
+        if (($values['status'] ?? null) !== 'olumlu') return;
+
+        $check = Validator::make($values, [
+            'customer_name' => ['required', 'string', 'max:255'],
+            'tax_office' => ['required', 'string', 'max:150'],
+            'tax_number' => ['required', 'string', 'max:32'],
+            'contact_name' => ['required', 'string', 'max:180'],
+            'contact_phone' => ['required', 'string', 'max:50'],
+            'contact_email' => ['required', 'email', 'max:255'],
+            'address' => ['required', 'string', 'max:2000'],
+        ], [], [
+            'customer_name' => 'unvan', 'tax_office' => 'vergi dairesi', 'tax_number' => 'vergi numarası',
+            'contact_name' => 'iletişim kişisi', 'contact_phone' => 'telefon', 'contact_email' => 'e-posta', 'address' => 'adres',
+        ]);
+        if ($check->fails()) throw new ValidationException($check);
+    }
+
+    private function createFirmFromOffer(array $values, User $user): Firm
+    {
+        $items = [];
+        foreach (ComplianceEngine::keys() as $key) $items[$key] = ['s' => null];
+
+        $preparer = User::query()->find($values['preparer_id']);
+        return Firm::create([
+            'id' => (string) Str::uuid(),
+            'consultant_user_id' => $preparer?->isConsultantCapable() ? $preparer->id : null,
+            'data' => [
+                'name' => trim($values['customer_name']), 'sector' => '', 'status' => 'aktif',
+                'note' => '', 'contact' => trim((string) ($values['contact_name'] ?? '')),
+                'profile' => $this->firmProfile($values), 'items' => $items,
+                'originOfferId' => true, 'updatedAt' => now()->toDateTimeString(), 'updatedBy' => $user->name,
+            ],
+        ]);
+    }
+
+    private function syncFirmDetails(string $firmId, array $values, string $updatedBy): void
+    {
+        $firm = Firm::query()->lockForUpdate()->findOrFail($firmId);
+        $data = $firm->data ?? [];
+        $data['contact'] = trim((string) ($values['contact_name'] ?? ''));
+        $data['profile'] = array_merge($data['profile'] ?? [], $this->firmProfile($values));
+        $data['updatedAt'] = now()->toDateTimeString();
+        $data['updatedBy'] = $updatedBy;
+        $firm->data = $data;
+        $firm->save();
+    }
+
+    private function syncFirmName(string $firmId, string $name, string $updatedBy): void
+    {
+        $firm = Firm::query()->lockForUpdate()->findOrFail($firmId);
+        $data = $firm->data ?? [];
+        $data['name'] = trim($name);
+        $data['updatedAt'] = now()->toDateTimeString();
+        $data['updatedBy'] = $updatedBy;
+        $firm->data = $data;
+        $firm->save();
+    }
+
+    private function firmProfile(array $values): array
+    {
+        return [
+            'taxOffice' => trim((string) ($values['tax_office'] ?? '')),
+            'taxNumber' => trim((string) ($values['tax_number'] ?? '')),
+            'contactName' => trim((string) ($values['contact_name'] ?? '')),
+            'phone' => trim((string) ($values['contact_phone'] ?? '')),
+            'email' => trim((string) ($values['contact_email'] ?? '')),
+            'address' => trim((string) ($values['address'] ?? '')),
+        ];
+    }
+
+    private function formData(?array $offer = null, array $priceHistory = []): array
+    {
+        $firms = Firm::query()->orderBy('id')->get(['id', 'data'])->map(function (Firm $firm) {
+            $profile = $firm->data['profile'] ?? [];
+            return [
+                'id' => $firm->id,
+                'name' => $firm->data['name'] ?? 'İsimsiz Tesis',
+                'tax_office' => $profile['taxOffice'] ?? '', 'tax_number' => $profile['taxNumber'] ?? '',
+                'contact_name' => $profile['contactName'] ?? ($firm->data['contact'] ?? ''),
+                'contact_phone' => $profile['phone'] ?? '', 'contact_email' => $profile['email'] ?? '',
+                'address' => $profile['address'] ?? '',
+            ];
+        })->values();
+
+        return [
+            'offer' => $offer,
+            'priceHistory' => $priceHistory,
+            'firms' => $firms,
+            'preparers' => User::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
+            'tags' => config('offer_tags'),
+            'sourceOptions' => $this->sourceOptions(),
+            'statusOptions' => $this->statusOptions(),
+        ];
+    }
+
+    private function serialize(Offer $offer, CarbonImmutable $today): array
+    {
+        $followUpDate = $offer->follow_up_date?->toDateString();
+        $todayDate = $today->toDateString();
+
+        return [
+            'id' => $offer->id, 'firm_id' => $offer->firm_id,
+            'customer_type' => $offer->customer_type, 'customer_name' => $offer->customer_name,
+            'tags' => $offer->tags ?? [], 'source_type' => $offer->source_type, 'source_detail' => $offer->source_detail,
+            'inquiry_date' => $offer->inquiry_date?->toDateString(), 'sent_date' => $offer->sent_date?->toDateString(),
+            'follow_up_date' => $offer->follow_up_date?->toDateString(), 'preparer' => $offer->preparer?->name,
+            'status' => $offer->status, 'net_amount' => $offer->net_amount,
+            'vat_amount' => $offer->net_amount === null ? null : round((float) $offer->net_amount * 0.20, 2),
+            'gross_amount' => $offer->net_amount === null ? null : round((float) $offer->net_amount * 1.20, 2),
+            'follow_up_state' => $offer->status !== 'bekleniyor' || !$followUpDate
+                ? 'none'
+                : ($followUpDate < $todayDate ? 'overdue' : ($followUpDate === $todayDate ? 'today' : 'upcoming')),
+        ];
+    }
+
+    private function sourceOptions(): array
+    {
+        return [
+            ['value' => 'web', 'label' => 'Web sitesi'], ['value' => 'person', 'label' => 'Kişi ismi'],
+            ['value' => 'business', 'label' => 'İşletme ismi'], ['value' => 'other', 'label' => 'Diğer'],
+        ];
+    }
+
+    private function statusOptions(): array
+    {
+        return [
+            ['value' => 'bekleniyor', 'label' => 'Bekleniyor'], ['value' => 'olumlu', 'label' => 'Olumlu'],
+            ['value' => 'olumsuz', 'label' => 'Olumsuz'], ['value' => 'iptal', 'label' => 'İptal'],
+        ];
+    }
+}

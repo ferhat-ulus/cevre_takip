@@ -133,6 +133,12 @@ class FirmController extends Controller
         $firmData['profile']['gfbTarihi'] = $firmData['profile']['gfbTarihi'] ?? null;
         $firmData['profile']['permitTopicKeys'] = $firmData['profile']['permitTopicKeys'] ?? [];
         $firmData['profile']['licenseTopicKeys'] = $firmData['profile']['licenseTopicKeys'] ?? [];
+        $firmData['profile']['taxOffice'] = $firmData['profile']['taxOffice'] ?? '';
+        $firmData['profile']['taxNumber'] = $firmData['profile']['taxNumber'] ?? '';
+        $firmData['profile']['contactName'] = $firmData['profile']['contactName'] ?? ($firmData['contact'] ?? '');
+        $firmData['profile']['phone'] = $firmData['profile']['phone'] ?? '';
+        $firmData['profile']['email'] = $firmData['profile']['email'] ?? '';
+        $firmData['profile']['address'] = $firmData['profile']['address'] ?? '';
         $firmData['contractDate'] = $firmData['contractDate'] ?? null;
         $firmData['serviceStartedAt'] = $firmData['serviceStartedAt'] ?? null;
         $firmData['serviceEndedAt'] = $firmData['serviceEndedAt'] ?? null;

@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Http\Middleware\EnsureEnvironmentModuleSelected;
 use App\Http\Middleware\EnsureWasteModuleSelected;
+use App\Http\Middleware\EnsureOfferModuleSelected;
 use App\Models\AppModule;
 
 // CONTROLLER SINIFLARI
@@ -24,6 +25,7 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\CalendarHolidayController;
 use App\Http\Controllers\Api\PersonalWorkPlanController;
+use App\Http\Controllers\Api\OfferController;
 
 // GİRİŞ VE ÇIKIŞ ROTALARI
 Route::get('/login', function () {
@@ -65,10 +67,11 @@ Route::middleware(['auth', 'session.current'])->group(function () {
             'modules' => $query->get()->map(fn (AppModule $module) => [
                 'name' => $module->name,
                 'description' => $module->description,
-                'available' => $module->is_active && in_array($module->key, ['environment', 'waste'], true),
-        'href' => $module->is_active ? match ($module->key) {
+                'available' => $module->is_active && in_array($module->key, ['environment', 'waste', 'offers'], true),
+                'href' => $module->is_active ? match ($module->key) {
                     'environment' => '/moduller/cevre-takip',
                     'waste' => '/moduller/atik-takip',
+                    'offers' => '/moduller/teklif-takip',
                     default => null,
                 } : null,
             ])->values(),
@@ -89,6 +92,21 @@ Route::middleware(['auth', 'session.current'])->group(function () {
             ->value('role');
         return redirect()->route($moduleRole === AppModule::ROLE_VIEWER ? 'waste.statistics' : 'waste.dashboard');
     })->middleware('module.access:waste')->name('modules.select.waste');
+
+    Route::post('/moduller/teklif-takip', function (Request $request) {
+        abort_unless(AppModule::where('key', 'offers')->where('is_active', true)->exists(), 404);
+        $request->session()->put('active_module', 'offers');
+
+        return redirect()->route('offers.index');
+    })->middleware('module.access:offers')->name('modules.select.offers');
+
+    Route::middleware([EnsureOfferModuleSelected::class, 'module.access:offers'])->group(function () {
+        Route::get('/teklif-takip', [OfferController::class, 'index'])->name('offers.index');
+        Route::get('/teklif-takip/yeni', [OfferController::class, 'create'])->name('offers.create');
+        Route::get('/teklif-takip/{offer}/duzenle', [OfferController::class, 'edit'])->whereNumber('offer')->name('offers.edit');
+        Route::post('/api/teklifler', [OfferController::class, 'store'])->middleware('module.write:offers')->name('offers.store');
+        Route::put('/api/teklifler/{offer}', [OfferController::class, 'update'])->whereNumber('offer')->middleware('module.write:offers')->name('offers.update');
+    });
 
     Route::middleware([EnsureWasteModuleSelected::class, 'module.access:waste', 'waste.statistics-only'])->group(function () {
         Route::get('/atik-takip/yedek', [\App\Http\Controllers\Api\WasteBackupController::class, 'download'])->middleware('admin')->name('waste.backup');

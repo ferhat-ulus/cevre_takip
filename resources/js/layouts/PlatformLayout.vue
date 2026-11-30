@@ -11,7 +11,8 @@ const accountRoleLabel = computed(() => user.value?.role === 'admin'
     : wasteStatisticsOnly.value ? 'Atık İstatistikleri' : 'Kullanıcı');
 const isModuleSelectionPage = computed(() => page.url.split('?')[0] === '/moduller');
 const isWastePage = computed(() => page.url.startsWith('/atik-takip'));
-const pageTitle = computed(() => isModuleSelectionPage.value ? 'Modül Seçimi' : isWastePage.value ? 'Atık Takip' : 'Kullanıcılar ve Erişimler');
+const isOfferPage = computed(() => page.url.startsWith('/teklif-takip'));
+const pageTitle = computed(() => isModuleSelectionPage.value ? 'Modül Seçimi' : isWastePage.value ? 'Atık Takip' : isOfferPage.value ? 'Teklif Takip' : 'Kullanıcılar ve Erişimler');
 const pageDescription = computed(() => isModuleSelectionPage.value ? 'Çalışma alanınızı seçin' : 'Ortak sistem yönetimi');
 const isDark = ref(false);
 const isCollapsed = ref(false);
@@ -19,9 +20,9 @@ const isMobileMenuOpen = ref(false);
 
 const isActivePath = (href) => {
     const currentPath = page.url.split('?')[0].split('#')[0];
-    return href === '/atik-takip'
-        ? currentPath === href
-        : currentPath === href || currentPath.startsWith(`${href}/`);
+    if (href === '/teklif-takip') return currentPath === href || (currentPath.startsWith('/teklif-takip/') && currentPath !== '/teklif-takip/yeni');
+    if (['/atik-takip', '/teklif-takip/yeni'].includes(href)) return currentPath === href;
+    return currentPath === href || currentPath.startsWith(`${href}/`);
 };
 
 const navItemClasses = (href) => [
@@ -81,6 +82,11 @@ const toggleTheme = () => {
                     <Link v-if="!wasteStatisticsOnly" href="/atik-takip/isleme-tesisleri" :class="navItemClasses('/atik-takip/isleme-tesisleri')" :aria-current="isActivePath('/atik-takip/isleme-tesisleri') ? 'page' : undefined" @click="isMobileMenuOpen = false"><span>Atık İşleme Tesisleri</span></Link>
                     <Link v-if="user?.role === 'admin' || wasteStatisticsOnly" href="/atik-takip/istatistikler" title="Araç İstatistikleri" :class="navItemClasses('/atik-takip/istatistikler')" :aria-current="isActivePath('/atik-takip/istatistikler') ? 'page' : undefined" @click="isMobileMenuOpen = false">Araç İstatistikleri</Link>
                     <a v-if="user?.role === 'admin'" href="/atik-takip/yedek" class="group flex min-h-9 cursor-pointer items-center rounded-lg px-3 py-1.5 text-[13px] text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Tam veritabanı yedeğini indir</a>
+                </div>
+                <div v-if="isOfferPage" class="space-y-1">
+                    <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Teklif Takip</p>
+                    <Link href="/teklif-takip" :class="navItemClasses('/teklif-takip')" :aria-current="isActivePath('/teklif-takip') ? 'page' : undefined" @click="isMobileMenuOpen = false">Genel Bakış</Link>
+                    <Link href="/teklif-takip/yeni" :class="navItemClasses('/teklif-takip/yeni')" :aria-current="page.url.startsWith('/teklif-takip/yeni') ? 'page' : undefined" @click="isMobileMenuOpen = false">Yeni Teklif</Link>
                 </div>
                 <div v-if="user?.role === 'admin'" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Yönetim</p>

@@ -1,6 +1,6 @@
 # Çevre Takip ve Atık Takip Portalı
 
-Ulus Çevre'nin çevre danışmanlığı yaptığı tesisleri, mevzuat yükümlülüklerini, ziyaret takvimini ve atık taşıma kayıtlarını takip etmek için kullanılan web uygulamasıdır. Uygulama **Çevre Takip** ve **Atık Takip** modüllerini ayrı çalışma alanları olarak sunar.
+Ulus Çevre'nin çevre danışmanlığı yaptığı tesisleri, mevzuat yükümlülüklerini, ziyaret takvimini, atık taşıma kayıtlarını ve teklif süreçlerini takip etmek için kullanılan web uygulamasıdır. Uygulama **Çevre Takip**, **Atık Takip** ve **Teklif Takip** modüllerini ayrı çalışma alanları olarak sunar.
 
 Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.md) dosyasına bakın.
 
@@ -22,6 +22,17 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Haftalık yapılacak taşımalarda kayıtları güne göre daraltılabilir biçimde görüntüleme; her gün için farklı tesis sayısı ve atık çeşitliliğini özetleme.
 - Araç istatistiklerini aylık ve yıllık inceleme; her iki görünümde de hedefleri takip etme.
 - İstatistik ekranıyla sınırlı kullanıcı rolü.
+
+### Teklif Takip
+
+- Yeni müşteri adayı veya mevcut tesis için teklif kaydı; tesis aramasıyla mevcut kaydı seçme.
+- Teklif konusu için Excel sayfa adlarına dayalı çoklu etiket seçimi ve web sitesi, kişi, işletme veya diğer ulaşım kaynağı.
+- İlk temas, teklif gönderim ve sonraki takip tarihleri; teklif gönderiminden yedi gün sonrası için otomatik takip tarihi önerisi.
+- Bekleniyor, olumlu, olumsuz ve iptal durumları; olumlu sonuçta unvan, vergi, iletişim ve adres bilgilerinin tamamlanması zorunludur.
+- KDV hariç fiyat üzerinden kayıt, sabit %20 KDV ve KDV dâhil toplam gösterimi. Fiyat ve fiyat geçmişi başlangıçta gizlidir; kullanıcı istediğinde açabilir.
+- Haftalık gönderilen teklifler, bugün/geciken takipler ve filtrelenebilir tüm teklifler; fiyat değişiklik geçmişi.
+- Olumlu sonuçlanan yeni müşteri adayları tesis kaydına dönüştürülür. Mevcut tesis teklifinde cari ve iletişim bilgileri tesis profiline aktarılır; unvan yalnızca açıkça seçildiğinde değiştirilir.
+- Modül seçimi ve erişim rolleri, Çevre Takip ve Atık Takip çalışma alanlarından ayrı tutulur.
 
 ## Güncel iş akışları
 
@@ -59,7 +70,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - **Başlıca paketler:** Laravel Fortify, PhpSpreadsheet, DomPDF ve Spatie Laravel Backup.
 - **Grafikler ve raporlar:** Chart.js, Vue Chart.js ve PDF/görsel dışa aktarma araçları.
 
-Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır.
+Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır. Teklif kayıtları offers, fiyat değişiklik geçmişi offer_price_histories tablolarında tutulur; konu etiketleri config/offer_tags.php kataloğundan alınır.
 
 Mevzuat yükümlülüklerinin hesaplanması app/Services/ComplianceEngine.php içindedir. Varsayılan ve dinamik yükümlülükleri birlikte almak için ComplianceEngine::getAll() kullanılmalıdır.
 
@@ -94,4 +105,5 @@ Canlı veritabanında migration çalıştırırken dağıtım kılavuzunu izleyi
 - app/Services/ComplianceEngine.php — mevzuat yükümlülük motoru.
 - config/environment_permit_catalog.php — izin/lisans konu ve ücret kataloğu.
 - config/portal_announcements.php — uygulama duyuruları.
+- config/offer_tags.php — Teklif Takip konu etiketleri.
 - scripts/deploy-live.ps1, scripts/deploy-live-remote.sh — canlı dağıtım yardımcıları.
