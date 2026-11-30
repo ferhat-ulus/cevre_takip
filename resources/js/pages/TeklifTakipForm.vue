@@ -11,7 +11,7 @@ const form = useForm(props.offer ? { ...props.offer } : {
     firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
     contact_name: '', contact_phone: '', contact_email: '', address: '', tags: [],
     source_type: 'web', source_detail: '', inquiry_date: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
-    sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', sync_firm_name: false,
+    sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', note: '', sync_firm_name: false,
     cdhs_pricing_snapshot: null, cdhs_permit_scope: 'other', cdhs_permit_topic_keys: [], cdhs_license_topic_keys: [],
 });
 const followUpTouched = ref(false);
@@ -160,6 +160,7 @@ const useCdhsMinimum = () => {
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ulaşım şekli</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedSourceLabel }}</p></section>
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Tekliflendiren kişi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedPreparerName }}</p></section>
                 <section class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teklif tarihi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ formatDay(offer.sent_date) }}</p></section>
+                <section v-if="offer.note" class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Not</h3><p class="mt-1 whitespace-pre-wrap text-sm text-slate-800 dark:text-slate-100">{{ offer.note }}</p></section>
             </div>
         </article>
 
@@ -203,6 +204,8 @@ const useCdhsMinimum = () => {
                     <label v-if="form.source_type !== 'web'" class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ sourceDetailLabel }}<input v-model="form.source_detail" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                 </div>
                 <p v-if="form.errors.source_detail" class="mt-2 text-xs text-rose-600">{{ form.errors.source_detail }}</p>
+                <label class="mt-4 block text-xs font-semibold text-slate-600 dark:text-slate-300">Teklif notu <span class="font-normal">(isteğe bağlı)</span><textarea v-model="form.note" maxlength="5000" rows="3" placeholder="Teklifle ilgili hatırlatmalar veya görüşme notu" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea><span class="mt-1 block text-right font-normal">{{ (form.note || '').length }}/5000</span></label>
+                <p v-if="form.errors.note" class="mt-2 text-xs text-rose-600">{{ form.errors.note }}</p>
             </section>
 
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">

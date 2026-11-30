@@ -29,10 +29,12 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Teklif konusu için Excel sayfa adlarına dayalı çoklu etiket seçimi ve web sitesi, kişi, işletme veya diğer ulaşım kaynağı.
 - İlk temas, teklif gönderim ve sonraki takip tarihleri; teklif gönderiminden yedi gün sonrası için otomatik takip tarihi önerisi.
 - Teklif kaydedildiğinde unvan, konu etiketleri, fiyatlandırma, ulaşım şekli, tekliflendiren kişi ve teklif tarihini içeren teklif kartı gösterilir.
+- Tekliflerde isteğe bağlı not alanı bulunur; liste not içeriğinde aranabilir.
 - Bekleniyor, olumlu, olumsuz ve iptal durumları; olumlu sonuçta unvan, vergi, iletişim ve adres bilgilerinin tamamlanması zorunludur.
 - KDV hariç fiyat üzerinden kayıt, sabit %20 KDV ve KDV dâhil toplam gösterimi. Fiyat ve fiyat geçmişi başlangıçta gizlidir; kullanıcı istediğinde açabilir.
 - ÇDHS etiketi seçildiğinde, 2026 net asgari ücretinin Ek-1 için %75'i; Ek-2 ve diğer kapsamlar için %50'si taban alınır. Ek-1/Ek-2 tesislerinde seçilen izin ve lisans konularının 2026 net Bakanlık bedellerinin her biri üzerinden ayrıca %5 hesaplanır. Önerilen asgari tutar gösterilir, daha düşük tutar kaydedilmez; hesap özeti teklif kaydında saklanır. Bu özel hesap yalnızca ÇDHS etiketi içindir ve diğer teklif konularına uygulanmaz.
 - Haftalık gönderilen teklifler, bugün/geciken takipler ve filtrelenebilir tüm teklifler; fiyat değişiklik geçmişi.
+- Teklif listesi; tesis/unvan, etiket, kaynak, müşteri türü, sorumlu, durum, tarih aralığı ve fiyat aralığına göre filtrelenebilir; konu, tarihler, fiyat ve diğer alanlarda sıralanabilir.
 - Olumlu sonuçlanan yeni müşteri adayları tesis kaydına dönüştürülür. Mevcut tesis teklifinde cari ve iletişim bilgileri tesis profiline aktarılır; unvan yalnızca açıkça seçildiğinde değiştirilir.
 - Modül seçimi ve erişim rolleri, Çevre Takip ve Atık Takip çalışma alanlarından ayrı tutulur.
 

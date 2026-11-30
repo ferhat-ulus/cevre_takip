@@ -64,7 +64,7 @@ class OfferController extends Controller
             'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number',
             'contact_name', 'contact_phone', 'contact_email', 'address', 'tags',
             'source_type', 'source_detail', 'inquiry_date', 'sent_date', 'follow_up_date',
-            'preparer_id', 'status', 'net_amount',
+            'preparer_id', 'status', 'net_amount', 'note',
         ]);
         $snapshot = $offer->cdhs_pricing_snapshot;
         $firm = $offer->firm_id ? Firm::query()->find($offer->firm_id) : null;
@@ -165,6 +165,7 @@ class OfferController extends Controller
             'preparer_id' => ['required', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('active', true))],
             'status' => ['required', Rule::in(self::STATUSES)],
             'net_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'note' => ['nullable', 'string', 'max:5000'],
             'cdhs_permit_scope' => ['nullable', Rule::in(['ek1', 'ek2', 'other'])],
             'cdhs_permit_topic_keys' => ['nullable', 'array'],
             'cdhs_permit_topic_keys.*' => ['string', 'distinct', Rule::in(collect(config('environment_permit_catalog.permits'))->pluck('key')->all())],
@@ -325,6 +326,7 @@ class OfferController extends Controller
         return [
             'id' => $offer->id, 'firm_id' => $offer->firm_id,
             'customer_type' => $offer->customer_type, 'customer_name' => $offer->customer_name,
+            'note' => $offer->note,
             'tags' => $offer->tags ?? [], 'source_type' => $offer->source_type, 'source_detail' => $offer->source_detail,
             'inquiry_date' => $offer->inquiry_date?->toDateString(), 'sent_date' => $offer->sent_date?->toDateString(),
             'follow_up_date' => $offer->follow_up_date?->toDateString(), 'preparer' => $offer->preparer?->name,
