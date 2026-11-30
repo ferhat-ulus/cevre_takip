@@ -497,6 +497,9 @@ const changeItemState = (key, state) => {
                                 <template v-if="obl.k === 'atiksuGorus'">
                                     <PortalAnnouncement v-for="announcement in announcements.filter(item => !item.acknowledgedAt)" :key="announcement.key" :announcement="announcement" class="w-full" />
                                 </template>
+                                <p v-if="obl.k === 'ilUygunluk'" class="w-full text-[10px] text-slate-500 dark:text-slate-400">
+                                    Çevre izin bitiş tarihinden önceki son 1 yıl içinde alınan İl Uygunluk yazısı gecikme uyarısını kaldırır.
+                                </p>
                                 <div v-if="obl.k === 'atiksuGorus' && canVerifyWastewater" class="w-full space-y-2 text-xs">
                                     <p v-if="wastewaterVerification?.confirmedAt">
                                         Son doğrulama {{ formatDate(wastewaterVerification.confirmedAt) }} · {{ wastewaterVerification.confirmedBy }}

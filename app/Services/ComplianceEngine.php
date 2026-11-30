@@ -16,7 +16,7 @@ class ComplianceEngine
 
         // --- İZİN VE KAPASİTE ---
         ['k' => 'izin', 'n' => 'Çevre İzin/Lisans', 's' => 'Çevre izin', 'g' => 'İzin ve kapasite', 'kind' => 'periodic', 'p' => 1825, 'red' => 60, 'amber' => 90, 'ms' => [['l' => 'İzin yenileme başvurusu', 'lead' => 180, 'red' => 30, 'amber' => 60]]],
-        ['k' => 'ilUygunluk', 'n' => 'İl Uygunluk (başvuru / yenileme)', 's' => 'İl uygunluk', 'g' => 'İzin ve kapasite', 'kind' => 'linked_izin', 'lead' => 270, 'p' => null, 'red' => 60, 'amber' => 90, 'dlabel' => 'Uygunluk yazısı tarihi', 'snlabel' => 'Başvuru tarihi', 'tglabel' => 'Hedef / son başvuru tarihi', 'labels' => ['tarih' => 'Uygunluk alındı (tarih)', 'muaf' => 'Gerekmiyor / kapsam dışı'], 'ask' => 'il uygunluk gerekli mi? başvuru yapıldı mı?', 'help' => 'Yenileme son tarihi çevre izin bitişinden 270 gün önce otomatik hesaplanır.'],
+        ['k' => 'ilUygunluk', 'n' => 'İl Uygunluk (başvuru / yenileme)', 's' => 'İl uygunluk', 'g' => 'İzin ve kapasite', 'kind' => 'linked_izin', 'lead' => 270, 'p' => null, 'red' => 60, 'amber' => 90, 'dlabel' => 'Uygunluk yazısı tarihi', 'snlabel' => 'Başvuru tarihi', 'tglabel' => 'Hedef / son başvuru tarihi', 'labels' => ['tarih' => 'Uygunluk alındı (tarih)', 'muaf' => 'Gerekmiyor / kapsam dışı'], 'ask' => 'il uygunluk gerekli mi? başvuru yapıldı mı?', 'help' => 'Yenileme son tarihi çevre izin bitişinden 270 gün önce hesaplanır. İzin bitişinden önceki son bir yılda alınan güncel uygunluk yazısı gecikmeyi kapatır.'],
         ['k' => 'syd', 'n' => 'Sanayide Yeşil Dönüşüm (SYD)', 's' => 'SYD', 'g' => 'İzin ve kapasite', 'kind' => 'periodic', 'p' => 1825, 'red' => 60, 'amber' => 90, 'dlabel' => 'Belge geçerlilik tarihi', 'help' => 'Belge geçerlilik tarihi çevre izin bitiş tarihi ile aynıdır (Excel\'de =O3 formülü). Sınıf (A-F) veya Kapsam Dışı seçilir.'],
 
         // --- HAVA ---
@@ -330,10 +330,26 @@ class ComplianceEngine
             $p = self::rule($cfg, 'izin')['p'] ?? 1825;
             $r = self::rule($cfg, 'ilUygunluk');
             $lead = $r['lead'] ?? $d['lead'] ?? 270;
-            $due = $izd->copy()->addDays($p - $lead);
+            $expiry = $izd->copy()->addDays($p);
+            $due = $expiry->copy()->subYearNoOverflow()->startOfDay();
+            $letterDate = ($it['s'] ?? null) === 'tarih' ? self::pdate($it['d'] ?? null) : null;
+
+            if ($letterDate && $letterDate->lessThanOrEqualTo($today) && $letterDate->greaterThanOrEqualTo($due)) {
+                $label = 'İzin bitişinden önceki son bir yılda güncel İl Uygunluk yazısı alındı';
+
+                return array_merge($out, [
+                    'state' => 'ok',
+                    'label' => $label,
+                    'expiry' => $expiry->toDateString(),
+                    'letterDate' => $letterDate->toDateString(),
+                    'tasks' => [],
+                ]);
+            }
+
+            $due = $expiry->copy()->subDays($lead);
             $days = (int) $today->diffInDays($due, false); 
             $label = "İl uygunluk yenileme başvurusu (izin bitişinden {$lead} gün önce)";
-            $out = array_merge($out, ['due' => $due->toDateString(), 'days' => $days, 'state' => self::st($r['red'], $r['amber'], $days), 'label' => $label, 'expiry' => $izd->copy()->addDays($p)->toDateString()]);
+            $out = array_merge($out, ['due' => $due->toDateString(), 'days' => $days, 'state' => self::st($r['red'], $r['amber'], $days), 'label' => $label, 'expiry' => $expiry->toDateString()]);
             $out['tasks'] = [['l' => $label, 'due' => $out['due'], 'days' => $days, 'state' => $out['state']]];
             return $out;
         }
