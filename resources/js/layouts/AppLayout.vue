@@ -75,6 +75,15 @@ const menuGroups = computed(() => {
         }
     ];
 
+    if (page.props.features?.workPlanner) {
+        groups.splice(1, 0, {
+            title: 'Kişisel',
+            items: [
+                { name: 'Çalışma Planım', href: '/calisma-planim', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+            ],
+        });
+    }
+
     // Eğer admin ise Yönetim menüsünü ekle
     if (isAdmin.value) {
         groups.push({

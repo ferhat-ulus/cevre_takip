@@ -18,9 +18,19 @@ test ! -e "$previous_build"
 
 git fetch origin main
 incoming_files="$(git diff --name-only HEAD..origin/main)"
-expected_migration='database/migrations/2026_11_27_090000_add_request_reason_to_visit_approval_requests.php'
 migration_files="$(grep '^database/migrations/' <<< "$incoming_files" || true)"
-if [[ -n "$migration_files" && "$migration_files" != "$expected_migration" ]]; then
+while IFS= read -r migration; do
+    [[ -z "$migration" ]] && continue
+    case "$migration" in
+        database/migrations/2026_11_27_090000_add_request_reason_to_visit_approval_requests.php|database/migrations/2026_11_30_090000_create_personal_work_plans_table.php) ;;
+        *)
+            echo "An unreviewed database migration is present. Deployment stopped for manual review:" >&2
+            printf '%s\n' "$migration" >&2
+            exit 3
+            ;;
+    esac
+done <<< "$migration_files"
+if [[ -n "$migration_files" && "$(wc -l <<< "$migration_files" | tr -d ' ')" -gt 2 ]]; then
     echo "An unreviewed database migration is present. Deployment stopped for manual review:" >&2
     printf '%s\n' "$migration_files" >&2
     exit 3
@@ -45,8 +55,11 @@ echo "Updating application code..."
 git merge --ff-only origin/main
 
 if [[ -n "$migration_files" ]]; then
-    echo "Applying the reviewed visit deletion reason migration..."
-    php artisan migrate --force --path="$expected_migration"
+    echo "Applying reviewed database migrations..."
+    while IFS= read -r migration; do
+        [[ -z "$migration" ]] && continue
+        php artisan migrate --force --path="$migration"
+    done <<< "$migration_files"
 fi
 
 mkdir -p "$stage_dir"

@@ -37,6 +37,9 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn () => $request->session()->get('error'),
                 'success' => fn () => $request->session()->get('success'),
             ],
+            'features' => [
+                'workPlanner' => (bool) config('work_planner.enabled'),
+            ],
         ]);
     }
 }

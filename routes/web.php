@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\VisitController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\CalendarHolidayController;
+use App\Http\Controllers\Api\PersonalWorkPlanController;
 
 // GİRİŞ VE ÇIKIŞ ROTALARI
 Route::get('/login', function () {
@@ -138,6 +139,11 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     });
 
     Route::middleware([EnsureEnvironmentModuleSelected::class, 'module.access:environment'])->group(function () {
+    Route::get('/calisma-planim', [PersonalWorkPlanController::class, 'index'])->name('work-plans.index');
+    Route::get('/api/calisma-planim', [PersonalWorkPlanController::class, 'list']);
+    Route::post('/api/calisma-planim', [PersonalWorkPlanController::class, 'store']);
+    Route::put('/api/calisma-planim/{plan}', [PersonalWorkPlanController::class, 'update'])->whereNumber('plan');
+    Route::delete('/api/calisma-planim/{plan}', [PersonalWorkPlanController::class, 'destroy'])->whereNumber('plan');
     Route::get('/duyurular', [\App\Http\Controllers\Api\AnnouncementController::class, 'index']);
     Route::post('/duyurular/{announcement}/okudum', [\App\Http\Controllers\Api\AnnouncementController::class, 'acknowledge'])
         ->where('announcement', '[a-z0-9-]{1,100}');

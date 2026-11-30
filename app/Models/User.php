@@ -77,4 +77,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(ModuleUserAccess::class, 'user_id');
     }
+
+    public function personalWorkPlans(): HasMany
+    {
+        return $this->hasMany(PersonalWorkPlan::class);
+    }
 }
