@@ -28,6 +28,14 @@ const firmOptions = computed(() => {
 const vatAmount = computed(() => form.net_amount === '' || form.net_amount === null ? null : Math.round(Number(form.net_amount || 0) * 20) / 100);
 const grossAmount = computed(() => vatAmount.value === null ? null : Math.round((Number(form.net_amount || 0) + vatAmount.value) * 100) / 100);
 const sourceDetailLabel = computed(() => ({ person: 'Kişi adı', business: 'İşletme adı', other: 'Kaynak açıklaması' }[form.source_type] || 'Kaynak ayrıntısı'));
+const savedSourceLabel = computed(() => {
+    const source = props.sourceOptions.find(item => item.value === props.offer?.source_type)?.label || '—';
+    return props.offer?.source_detail ? `${source} · ${props.offer.source_detail}` : source;
+});
+const savedPreparerName = computed(() => props.preparers.find(person => String(person.id) === String(props.offer?.preparer_id))?.name || '—');
+const savedVatAmount = computed(() => props.offer?.net_amount === null || props.offer?.net_amount === undefined ? null : Math.round(Number(props.offer.net_amount) * 20) / 100);
+const savedGrossAmount = computed(() => savedVatAmount.value === null ? null : Math.round((Number(props.offer.net_amount) + savedVatAmount.value) * 100) / 100);
+const formatDay = value => value ? new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${String(value).slice(0, 10)}T12:00:00`)) : 'Teklif tarihi girilmedi';
 const positiveMissing = computed(() => {
     if (form.status !== 'olumlu') return [];
     const required = [
@@ -85,6 +93,20 @@ const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency',
             <Link href="/teklif-takip" class="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Listeye dön</Link>
         </header>
         <p v-if="page.props.flash?.success" class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">{{ page.props.flash.success }}</p>
+
+        <article v-if="isEditing && offer" aria-label="Teklif kartı" class="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-sm dark:border-brand-500/30 dark:bg-[#1e293b]">
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-brand-50/70 p-5 dark:border-slate-700 dark:bg-brand-500/5">
+                <div><p class="text-xs font-bold uppercase tracking-widest text-brand-700 dark:text-brand-300">Teklif kartı</p><h2 class="mt-1 text-lg font-extrabold text-slate-900 dark:text-white">{{ offer.customer_name }}</h2></div>
+                <span class="rounded-full bg-white px-3 py-1 text-xs font-bold text-slate-700 shadow-sm dark:bg-slate-800 dark:text-slate-200">{{ statusOptions.find(item => item.value === offer.status)?.label || offer.status }}</span>
+            </div>
+            <div class="grid gap-5 p-5 sm:grid-cols-2">
+                <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teklif konusu</h3><div class="mt-2 flex flex-wrap gap-1.5"><span v-for="tag in offer.tags || []" :key="tag" class="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{{ tag }}</span><span v-if="!offer.tags?.length" class="text-sm text-slate-400">—</span></div></section>
+                <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Fiyatlandırma</h3><div class="mt-2 flex items-center gap-3"><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">KDV hariç</p><p class="mt-0.5 font-bold text-slate-900 dark:text-white">{{ priceRevealed ? (offer.net_amount === null ? 'Fiyat girilmedi' : formatMoney(offer.net_amount)) : '••••••' }}</p></div><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">%20 KDV</p><p class="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{{ priceRevealed ? (savedVatAmount === null ? '—' : formatMoney(savedVatAmount)) : '••••' }}</p></div><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">KDV dâhil</p><p class="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{{ priceRevealed ? (savedGrossAmount === null ? '—' : formatMoney(savedGrossAmount)) : '••••' }}</p></div></div><button v-if="offer.net_amount !== null" type="button" class="mt-2 text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="priceRevealed = !priceRevealed">{{ priceRevealed ? 'Fiyatı gizle' : 'Fiyatı göster' }}</button></section>
+                <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ulaşım şekli</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedSourceLabel }}</p></section>
+                <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Tekliflendiren kişi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedPreparerName }}</p></section>
+                <section class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teklif tarihi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ formatDay(offer.sent_date) }}</p></section>
+            </div>
+        </article>
 
         <form class="space-y-5" @submit.prevent="submit">
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">

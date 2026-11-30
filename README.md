@@ -28,6 +28,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Yeni müşteri adayı veya mevcut tesis için teklif kaydı; tesis aramasıyla mevcut kaydı seçme.
 - Teklif konusu için Excel sayfa adlarına dayalı çoklu etiket seçimi ve web sitesi, kişi, işletme veya diğer ulaşım kaynağı.
 - İlk temas, teklif gönderim ve sonraki takip tarihleri; teklif gönderiminden yedi gün sonrası için otomatik takip tarihi önerisi.
+- Teklif kaydedildiğinde unvan, konu etiketleri, fiyatlandırma, ulaşım şekli, tekliflendiren kişi ve teklif tarihini içeren teklif kartı gösterilir.
 - Bekleniyor, olumlu, olumsuz ve iptal durumları; olumlu sonuçta unvan, vergi, iletişim ve adres bilgilerinin tamamlanması zorunludur.
 - KDV hariç fiyat üzerinden kayıt, sabit %20 KDV ve KDV dâhil toplam gösterimi. Fiyat ve fiyat geçmişi başlangıçta gizlidir; kullanıcı istediğinde açabilir.
 - Haftalık gönderilen teklifler, bugün/geciken takipler ve filtrelenebilir tüm teklifler; fiyat değişiklik geçmişi.
