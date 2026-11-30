@@ -60,7 +60,7 @@ class VisitController extends Controller
                         ->whereBetween('visit_date', [$monthStart, $monthEnd])->count()
                         + VisitApprovalRequest::query()->where('firm_id', (string) $request->firm_id)
                             ->whereBetween('visit_date', [$monthStart, $monthEnd])->where('status', 'pending')
-                            ->whereNull('visit_id')->whereIn('request_type', ['create', 'monthly_override'])->count();
+                            ->whereNull('visit_id')->where(fn ($query) => $query->whereNull('request_type')->orWhereIn('request_type', ['create', 'monthly_override']))->count();
 
                     return [
                         'id' => $request->id,
@@ -240,7 +240,11 @@ class VisitController extends Controller
                     if (!$stillConflicted) return 'conflict_cleared';
 
                     $pending = VisitApprovalRequest::where('assigned_user_id', $userId)
-                        ->whereDate('visit_date', $dateString)->where('status', 'pending')->exists();
+                        ->where('firm_id', (string) $request->firm_id)
+                        ->whereDate('visit_date', $dateString)
+                        ->where('status', 'pending')
+                        ->where(fn ($query) => $query->whereNull('request_type')->orWhereIn('request_type', ['create', 'monthly_override']))
+                        ->exists();
                     if ($pending) return null;
 
                     return VisitApprovalRequest::create([
@@ -262,7 +266,7 @@ class VisitController extends Controller
                 }
 
                 if (!$approval) {
-                    return response()->json(['error' => 'Bu danışman ve gün için zaten bekleyen bir yönetici onayı var.'], 409);
+                    return response()->json(['error' => 'Bu tesis ve gün için zaten bekleyen bir yönetici onayı var.'], 409);
                 }
 
                 ActivityLog::create([
@@ -296,7 +300,7 @@ class VisitController extends Controller
             ->whereBetween('visit_date', [$monthStart, $monthEnd])
             ->where('status', 'pending')
             ->whereNull('visit_id')
-            ->whereIn('request_type', ['create', 'monthly_override'])
+            ->where(fn ($query) => $query->whereNull('request_type')->orWhereIn('request_type', ['create', 'monthly_override']))
             ->count();
         $monthlyVisitCount += $pendingMonthlyAssignments;
 
@@ -318,11 +322,11 @@ class VisitController extends Controller
 
             $pendingMonthlyOverride = VisitApprovalRequest::query()
                 ->where('firm_id', (string) $firm->id)
-                ->whereBetween('visit_date', [$monthStart, $monthEnd])
+                ->whereDate('visit_date', $dateString)
                 ->where('status', 'pending')->whereNull('visit_id')
-                ->whereIn('request_type', ['create', 'monthly_override'])->exists();
+                ->where('request_type', 'monthly_override')->exists();
             if ($pendingMonthlyOverride) {
-                return response()->json(['error' => 'Bu tesis için aynı ayda zaten bekleyen bir atama onayı var.'], 409);
+                return response()->json(['error' => 'Bu tesis ve gün için zaten bekleyen bir atama onayı var.'], 409);
             }
 
             $approval = VisitApprovalRequest::create([
