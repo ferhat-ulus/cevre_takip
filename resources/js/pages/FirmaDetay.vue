@@ -62,17 +62,9 @@ async function saveWastewaterVerification(action) {
 }
 
 const goBack = () => {
-    const historyIndex = window.navigation?.currentEntry?.index;
-    const hasPreviousPage = typeof historyIndex === 'number'
-        ? historyIndex > 0
-        : window.history.length > 1;
-
-    if (hasPreviousPage) {
-        window.history.back();
-        return;
-    }
-
-    router.visit('/tesisler');
+    // Browser history can restore the cached Tesisler page with stale props.
+    // Visit the list route so the server returns the latest facility data.
+    router.visit('/tesisler', { replace: true });
 };
 
 const groupedObligations = computed(() => {
