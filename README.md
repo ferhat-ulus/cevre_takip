@@ -39,7 +39,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 ### Ziyaret takvimi
 
 - Ziyaretler tesis, danışman, tarih ve not bilgileriyle kaydedilir; tesis adı yazılarak arama/öneri listesinden seçim yapılabilir.
-- Takvimde not içeren ziyaretler görsel olarak ayırt edilir. Yönetici takviminde ay ve hafta görünümleri bulunur.
+- Takvimde not içeren ziyaretler görsel olarak ayırt edilir. Yönetici takviminde ay ve hafta görünümleri bulunur; seçilen ay ve görünüm kullanıcı özelinde hatırlanır, veriler yenilenirken takvim görünümü sıfırlanmaz.
 - Bakanlık sistemine aktarım durumu her ziyaret için “aktarılacak”, “aktarıldı” veya önceki aktarım sonrası kayıt değişmişse “güncel hali aktarılmalı” olarak izlenebilir. Liste üzerinden kaydı açmadan durum güncellenebilir.
 - Danışman için aynı güne ikinci ziyaret ataması yönetici onayına ve açıklama notuna bağlıdır.
 - Aylık ziyaret sınırı ek kapsamı Ek-1 olan tesislerde iki, diğer veya kapsamı belirtilmemiş tesislerde bir ziyarettir. Sınırın aşılması için açıklama ve yönetici onayı gerekir; onaylanana kadar ziyaret takvime eklenmez. Yönetici doğrudan istisna uygulayabilir.

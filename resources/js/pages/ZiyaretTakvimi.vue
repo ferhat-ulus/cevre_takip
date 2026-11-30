@@ -20,6 +20,9 @@ const user = page.props.auth?.user;
 
 const calendarEvents = ref([]);
 const loading = ref(true);
+const calendarReady = ref(false);
+const calendarInitialDate = ref('');
+const calendarInitialView = ref('dayGridMonth');
 const isUpdatingTransfer = ref(false);
 const confirmingTransferVisitId = ref(null);
 const approvalRequests = ref([...props.approvalRequests]);
@@ -110,6 +113,20 @@ const transferStatusLabel = (status) => ({
     entered: 'Bakanlığa aktarıldı',
     untracked: 'Eski kayıt · aktarım bilgisi yok',
 }[status] || 'Bakanlığa aktarılacak');
+const calendarStateStorageKey = `visit-calendar-state:${user?.id ?? 'guest'}`;
+const saveCalendarState = (arg) => {
+    if (typeof window === 'undefined' || !arg?.view) return;
+    const parts = getAppDateParts(arg.view.currentStart);
+    const state = {
+        date: `${parts.year}-${parts.month}-${parts.day}`,
+        view: props.isAdmin && arg.view.type === 'dayGridWeek' ? 'dayGridWeek' : 'dayGridMonth',
+    };
+    try {
+        window.localStorage.setItem(calendarStateStorageKey, JSON.stringify(state));
+    } catch (err) {
+        // Takvim, tarayıcı depolaması kullanılamadığında da çalışmaya devam eder.
+    }
+};
 const pendingTransferVisits = computed(() => props.isAdmin
     ? calendarEvents.value
         .filter(event => ['pending', 'stale'].includes(event.extendedProps?.ministry_transfer_status))
@@ -118,7 +135,8 @@ const pendingTransferVisits = computed(() => props.isAdmin
 
 const calendarOptions = computed(() => ({
     plugins: [dayGridPlugin, interactionPlugin],
-    initialView: 'dayGridMonth',
+    initialView: calendarInitialView.value,
+    initialDate: calendarInitialDate.value || todayInAppTimezone.value,
     locale: 'tr',
     firstDay: 1, 
     headerToolbar: {
@@ -130,6 +148,7 @@ const calendarOptions = computed(() => ({
     events: calendarEvents.value,
     dateClick: handleDateClick,
     eventClick: handleEventClick,
+    datesSet: saveCalendarState,
     dayCellClassNames: (arg) => {
         const dateStr = arg.dateStr;
         const isHoliday = props.holidays.includes(dateStr);
@@ -446,6 +465,21 @@ const decideApproval = async (approval, decision) => {
 
 onMounted(() => {
     currentTime.value = Date.now();
+    try {
+        const savedState = JSON.parse(window.localStorage.getItem(calendarStateStorageKey) || 'null');
+        if (savedState && /^\d{4}-\d{2}-\d{2}$/.test(savedState.date)) {
+            calendarInitialDate.value = savedState.date;
+            calendarInitialView.value = props.isAdmin && savedState.view === 'dayGridWeek'
+                ? 'dayGridWeek'
+                : 'dayGridMonth';
+        } else {
+            calendarInitialDate.value = todayInAppTimezone.value;
+        }
+    } catch (err) {
+        calendarInitialDate.value = todayInAppTimezone.value;
+        calendarInitialView.value = 'dayGridMonth';
+    }
+    calendarReady.value = true;
     clockInterval = window.setInterval(() => {
         currentTime.value = Date.now();
     }, 30_000);
@@ -582,8 +616,12 @@ onUnmounted(() => {
                     <span>Not eklenmiş ziyaret</span>
                 </template>
             </div>
-            <div v-if="loading" class="text-center py-10 text-slate-500">Takvim Yükleniyor...</div>
-            <FullCalendar v-else :options="calendarOptions" class="custom-calendar" />
+            <div class="relative min-h-[420px]">
+                <FullCalendar v-if="calendarReady" :options="calendarOptions" class="custom-calendar" />
+                <div v-if="loading" class="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-white/65 text-sm font-medium text-slate-600 backdrop-blur-[1px] dark:bg-slate-900/65 dark:text-slate-300">
+                    Takvim yükleniyor...
+                </div>
+            </div>
         </div>
 
         <!-- 1. YENİ ZİYARET MODALI -->
