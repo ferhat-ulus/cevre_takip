@@ -37,7 +37,8 @@ function formatAcknowledgedDate(value) {
             </span>
         </summary>
         <div class="space-y-2 px-4 pb-4">
-        <p v-for="paragraph in announcement.paragraphs" :key="paragraph">{{ paragraph }}</p>
+        <p v-for="(paragraph, index) in announcement.paragraphs" :key="paragraph"
+           :class="announcement.emphasisParagraphs?.includes(index) ? 'text-lg font-extrabold leading-relaxed' : ''">{{ paragraph }}</p>
         <button v-if="!announcement.acknowledgedAt" type="button" :disabled="form.processing" @click="acknowledge"
                 class="rounded-lg bg-amber-900 px-3 py-1.5 font-semibold text-white disabled:opacity-60">
             ✓ Okudum, anladım

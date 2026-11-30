@@ -1,8 +1,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head } from '@inertiajs/vue3';
+import PortalAnnouncement from '../components/PortalAnnouncement.vue';
 
-const props = defineProps({ initialDate: { type: String, required: true }, plans: { type: Array, default: () => [] } });
+const props = defineProps({ initialDate: { type: String, required: true }, plans: { type: Array, default: () => [] }, announcements: { type: Array, default: () => [] } });
 const cursor = ref(new Date(`${props.initialDate}T12:00:00`));
 const plans = ref([...props.plans]);
 const view = ref('month');
@@ -108,6 +109,7 @@ loadMonth();
 <template>
     <Head title="Çalışma Planım" />
     <div class="mx-auto max-w-7xl space-y-5">
+        <PortalAnnouncement v-for="announcement in announcements.filter(item => !item.acknowledgedAt)" :key="announcement.key" :announcement="announcement" />
         <header class="flex flex-wrap items-start justify-between gap-4">
             <div><p class="text-xs font-bold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Kişisel alan</p><h1 class="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Çalışma Planım</h1><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Kendi işlerini planla ve tamamladıklarını işaretle.</p></div>
             <button type="button" class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700" @click="openNew()">＋ Plan ekle</button>

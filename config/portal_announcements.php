@@ -32,4 +32,16 @@ return [
             'Çevre İzin ve Lisans Yönetmeliği kapsamında olan tesislerin konuları tesis detay sayfasından seçilebiliyor. Kapsama giren tesislerin konuları bu kısımda seçilerek değişikliğin kaydedilmesi gerekmektedir.',
         ],
     ],
+    'personal-work-planner' => [
+        'published' => true,
+        'publishedAt' => '2026-11-30',
+        'context' => 'work-planner',
+        'title' => 'Kişisel Çalışma Planım',
+        'paragraphs' => [
+            'Portal menüsündeki Kişisel → Çalışma Planım bölümünden kendi işlerinizi planlayabilir, planlarınızı düzenleyebilir ve tamamlanan işleri işaretleyebilirsiniz.',
+            'Bu alan kişiye özeldir. Buradaki planlar resmi ziyaret takvimini, tesis atamalarını, yönetici onaylarını veya bakanlık aktarımını değiştirmez. Tesis adı eklenirse yalnızca kişisel not olarak kullanılır.',
+            'Takvim atamaları için diğer takvim kullanılacaktır.',
+        ],
+        'emphasisParagraphs' => [2],
+    ],
 ];

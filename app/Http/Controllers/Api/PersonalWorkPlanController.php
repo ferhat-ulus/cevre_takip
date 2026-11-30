@@ -20,6 +20,10 @@ class PersonalWorkPlanController extends Controller
         return Inertia::render('CalismaPlanim', [
             'initialDate' => $month->toDateString(),
             'plans' => $this->plansFor($request, $month->toDateString(), $month->copy()->endOfMonth()->toDateString()),
+            'announcements' => array_values(array_filter(
+                AnnouncementController::visible($request),
+                fn (array $announcement) => ($announcement['context'] ?? null) === 'work-planner',
+            )),
         ]);
     }
 
