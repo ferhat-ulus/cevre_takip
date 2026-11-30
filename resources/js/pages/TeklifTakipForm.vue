@@ -4,7 +4,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-const props = defineProps({ offer: Object, priceHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array });
+const props = defineProps({ offer: Object, priceHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, cdhsPricing: Object });
 const page = usePage();
 const isEditing = computed(() => Boolean(props.offer?.id));
 const form = useForm(props.offer ? { ...props.offer } : {
@@ -12,6 +12,7 @@ const form = useForm(props.offer ? { ...props.offer } : {
     contact_name: '', contact_phone: '', contact_email: '', address: '', tags: [],
     source_type: 'web', source_detail: '', inquiry_date: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
     sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', sync_firm_name: false,
+    cdhs_pricing_snapshot: null, cdhs_permit_scope: 'other', cdhs_permit_topic_keys: [], cdhs_license_topic_keys: [],
 });
 const followUpTouched = ref(false);
 const priceRevealed = ref(!isEditing.value);
@@ -25,6 +26,52 @@ const firmOptions = computed(() => {
     const query = firmQuery.value.trim().toLocaleLowerCase('tr-TR');
     return props.firms.filter(firm => !query || firm.name.toLocaleLowerCase('tr-TR').includes(query)).slice(0, 80);
 });
+const isCdhsOffer = computed(() => (form.tags || []).includes('ÇDHS'));
+const cdhsScopeOptions = [
+    { value: 'ek1', label: 'Ek-1' }, { value: 'ek2', label: 'Ek-2' }, { value: 'other', label: 'Diğer' },
+];
+const cdhsMinimum = computed(() => {
+    if (!props.cdhsPricing) return null;
+    const scope = form.cdhs_permit_scope || 'other';
+    const rate = Number(props.cdhsPricing.base_percentages?.[scope] ?? 50);
+    const base = Math.round(Number(props.cdhsPricing.net_monthly_minimum_wage) * rate) / 100;
+    let addition = 0;
+    if (['ek1', 'ek2'].includes(scope)) {
+        for (const [kind, keys] of [['permits', form.cdhs_permit_topic_keys], ['licenses', form.cdhs_license_topic_keys]]) {
+            const topics = props.cdhsPricing[kind] || [];
+            for (const key of keys || []) {
+                const topic = topics.find(item => item.key === key);
+                const fee = topic?.fees?.[scope] || topic?.fees?.standard;
+                if (fee) addition += Math.round(Number(fee.net) * Number(props.cdhsPricing.topic_fee_percent) + Number.EPSILON) / 100;
+            }
+        }
+    }
+    return { scope, rate, base, addition: Math.round(addition * 100) / 100, total: Math.round((base + addition) * 100) / 100 };
+});
+const cdhsScopeLabel = computed(() => cdhsScopeOptions.find(option => option.value === form.cdhs_permit_scope)?.label || 'Diğer');
+const cdhsMinimumLines = computed(() => {
+    if (!cdhsMinimum.value || !['ek1', 'ek2'].includes(form.cdhs_permit_scope)) return [];
+    const lines = [];
+    for (const [kind, keys, label] of [['permits', form.cdhs_permit_topic_keys, 'İzin'], ['licenses', form.cdhs_license_topic_keys, 'Lisans']]) {
+        for (const key of keys || []) {
+            const topic = (props.cdhsPricing?.[kind] || []).find(item => item.key === key);
+            const fee = topic?.fees?.[form.cdhs_permit_scope] || topic?.fees?.standard;
+            if (topic && fee) lines.push({ label: `${label}: ${topic.label}`, amount: Math.round(Number(fee.net) * Number(props.cdhsPricing.topic_fee_percent)) / 100 });
+        }
+    }
+    return lines;
+});
+const cdhsSignature = computed(() => JSON.stringify([isCdhsOffer.value, form.cdhs_permit_scope, form.cdhs_permit_topic_keys, form.cdhs_license_topic_keys]));
+const lastAutomaticAmount = ref(props.offer?.cdhs_pricing_snapshot?.minimum_net_amount ?? null);
+watch(cdhsSignature, () => {
+    if (!isCdhsOffer.value || !cdhsMinimum.value) return;
+    const current = form.net_amount === '' || form.net_amount === null ? null : Number(form.net_amount);
+    if (current === null || (lastAutomaticAmount.value !== null && Math.abs(current - Number(lastAutomaticAmount.value)) < 0.005)) {
+        form.net_amount = cdhsMinimum.value.total.toFixed(2);
+        lastAutomaticAmount.value = cdhsMinimum.value.total;
+    }
+}, { immediate: true });
+const belowCdhsMinimum = computed(() => isCdhsOffer.value && cdhsMinimum.value && Number(form.net_amount || 0) + 0.00001 < cdhsMinimum.value.total);
 const vatAmount = computed(() => form.net_amount === '' || form.net_amount === null ? null : Math.round(Number(form.net_amount || 0) * 20) / 100);
 const grossAmount = computed(() => vatAmount.value === null ? null : Math.round((Number(form.net_amount || 0) + vatAmount.value) * 100) / 100);
 const sourceDetailLabel = computed(() => ({ person: 'Kişi adı', business: 'İşletme adı', other: 'Kaynak açıklaması' }[form.source_type] || 'Kaynak ayrıntısı'));
@@ -66,6 +113,9 @@ const chooseFirm = () => {
     form.contact_phone = firm.contact_phone || '';
     form.contact_email = firm.contact_email || '';
     form.address = firm.address || '';
+    form.cdhs_permit_scope = firm.permit_scope || 'other';
+    form.cdhs_permit_topic_keys = [...(firm.permit_topic_keys || [])];
+    form.cdhs_license_topic_keys = [...(firm.license_topic_keys || [])];
 };
 const chooseProspect = () => {
     form.firm_id = null;
@@ -83,6 +133,11 @@ const submit = () => {
     else form.post('/api/teklifler');
 };
 const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Number(value || 0));
+const useCdhsMinimum = () => {
+    if (!cdhsMinimum.value) return;
+    form.net_amount = cdhsMinimum.value.total.toFixed(2);
+    lastAutomaticAmount.value = cdhsMinimum.value.total;
+};
 </script>
 
 <template>
@@ -101,7 +156,7 @@ const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency',
             </div>
             <div class="grid gap-5 p-5 sm:grid-cols-2">
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teklif konusu</h3><div class="mt-2 flex flex-wrap gap-1.5"><span v-for="tag in offer.tags || []" :key="tag" class="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{{ tag }}</span><span v-if="!offer.tags?.length" class="text-sm text-slate-400">—</span></div></section>
-                <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Fiyatlandırma</h3><div class="mt-2 flex items-center gap-3"><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">KDV hariç</p><p class="mt-0.5 font-bold text-slate-900 dark:text-white">{{ priceRevealed ? (offer.net_amount === null ? 'Fiyat girilmedi' : formatMoney(offer.net_amount)) : '••••••' }}</p></div><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">%20 KDV</p><p class="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{{ priceRevealed ? (savedVatAmount === null ? '—' : formatMoney(savedVatAmount)) : '••••' }}</p></div><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">KDV dâhil</p><p class="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{{ priceRevealed ? (savedGrossAmount === null ? '—' : formatMoney(savedGrossAmount)) : '••••' }}</p></div></div><button v-if="offer.net_amount !== null" type="button" class="mt-2 text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="priceRevealed = !priceRevealed">{{ priceRevealed ? 'Fiyatı gizle' : 'Fiyatı göster' }}</button></section>
+                <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Fiyatlandırma</h3><div class="mt-2 flex items-center gap-3"><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">KDV hariç</p><p class="mt-0.5 font-bold text-slate-900 dark:text-white">{{ priceRevealed ? (offer.net_amount === null ? 'Fiyat girilmedi' : formatMoney(offer.net_amount)) : '••••••' }}</p></div><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">%20 KDV</p><p class="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{{ priceRevealed ? (savedVatAmount === null ? '—' : formatMoney(savedVatAmount)) : '••••' }}</p></div><div class="min-w-0 flex-1"><p class="text-xs text-slate-500 dark:text-slate-400">KDV dâhil</p><p class="mt-0.5 font-semibold text-slate-700 dark:text-slate-200">{{ priceRevealed ? (savedGrossAmount === null ? '—' : formatMoney(savedGrossAmount)) : '••••' }}</p></div></div><button v-if="offer.net_amount !== null" type="button" class="mt-2 text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="priceRevealed = !priceRevealed">{{ priceRevealed ? 'Fiyatı gizle' : 'Fiyatı göster' }}</button><div v-if="priceRevealed && offer.cdhs_pricing_snapshot" class="mt-3 space-y-1 border-t border-slate-200 pt-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"><p>{{ offer.cdhs_pricing_snapshot.year }} tarifesi · {{ offer.cdhs_pricing_snapshot.scope === 'ek1' ? 'Ek-1' : offer.cdhs_pricing_snapshot.scope === 'ek2' ? 'Ek-2' : 'Diğer' }} · Asgari ücretin %{{ offer.cdhs_pricing_snapshot.base_percentage }}’i: {{ formatMoney(offer.cdhs_pricing_snapshot.base_amount) }}</p><p v-for="(item, index) in offer.cdhs_pricing_snapshot.topic_additions" :key="index">{{ item.type }}: {{ item.label }} · %{{ item.percentage }}: {{ formatMoney(item.amount) }}</p><p class="font-semibold">Asgari teklif: {{ formatMoney(offer.cdhs_pricing_snapshot.minimum_net_amount) }} (KDV hariç)</p></div></section>
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ulaşım şekli</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedSourceLabel }}</p></section>
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Tekliflendiren kişi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedPreparerName }}</p></section>
                 <section class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teklif tarihi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ formatDay(offer.sent_date) }}</p></section>
@@ -163,6 +218,16 @@ const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency',
 
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
                 <h2 class="font-bold text-slate-900 dark:text-white">Fiyat ve sonuç</h2>
+                <div v-if="isCdhsOffer" class="mt-4 space-y-4 rounded-lg border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/5">
+                    <div><h3 class="font-semibold text-slate-900 dark:text-white">ÇDHS asgari ücret hesabı · {{ cdhsPricing.year }}</h3><p class="mt-1 text-xs text-slate-600 dark:text-slate-300">KDV hariç aylık net asgari ücret {{ formatMoney(cdhsPricing.net_monthly_minimum_wage) }} üzerinden hesaplanır. Seçimler yalnızca bu teklif kaydında saklanır.</p></div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">Tesis ek kapsamı<select v-model="form.cdhs_permit_scope" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="option in cdhsScopeOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label>
+                    <div v-if="['ek1', 'ek2'].includes(form.cdhs_permit_scope)" class="grid gap-3 sm:grid-cols-2">
+                        <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İzin konuları<select v-model="form.cdhs_permit_topic_keys" multiple size="6" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="topic in cdhsPricing.permits" :key="topic.key" :value="topic.key">{{ topic.label }}</option></select><span class="mt-1 block font-normal">Birden fazla konu seçebilirsiniz.</span></label>
+                        <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Lisans konuları<select v-model="form.cdhs_license_topic_keys" multiple size="6" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="topic in cdhsPricing.licenses" :key="topic.key" :value="topic.key">{{ topic.label }}</option></select><span class="mt-1 block font-normal">Birden fazla konu seçebilirsiniz.</span></label>
+                    </div>
+                    <div v-if="cdhsMinimum" class="rounded-lg bg-white p-3 text-sm dark:bg-slate-900/50"><div class="flex flex-wrap items-center justify-between gap-2"><span>{{ cdhsScopeLabel }} asgari ücreti · %{{ cdhsMinimum.rate }}</span><strong>{{ formatMoney(cdhsMinimum.base) }}</strong></div><div v-for="(item, index) in cdhsMinimumLines" :key="index" class="mt-1 flex flex-wrap justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><span>{{ item.label }} · konu bedelinin %5’i</span><span>{{ formatMoney(item.amount) }}</span></div><div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 font-bold dark:border-slate-700"><span>Asgari teklif tutarı (KDV hariç)</span><span>{{ formatMoney(cdhsMinimum.total) }}</span></div><button type="button" class="mt-2 text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="useCdhsMinimum">Asgari tutarı uygula</button></div>
+                    <p v-if="form.errors.cdhs_permit_scope" class="text-xs text-rose-600">{{ form.errors.cdhs_permit_scope }}</p>
+                </div>
                 <div class="mt-4 grid gap-3 sm:grid-cols-3">
                     <div class="text-xs font-semibold text-slate-600 dark:text-slate-300">
                         <div class="flex items-center justify-between gap-2"><label for="offer-net-amount">KDV hariç tutar</label><button v-if="isEditing && form.net_amount !== null && form.net_amount !== ''" type="button" class="text-brand-700 underline dark:text-brand-300" :aria-label="priceRevealed ? 'Fiyatı gizle' : 'Fiyatı göster'" @click="priceRevealed = !priceRevealed">{{ priceRevealed ? 'Gizle' : 'Fiyatı göster' }}</button></div>
@@ -173,6 +238,8 @@ const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency',
                     <div class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p class="text-xs text-slate-500">KDV dâhil toplam</p><p class="mt-1 font-semibold text-slate-800 dark:text-white">{{ grossAmount === null ? '—' : formatMoney(grossAmount) }}</p></div>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Durum<select v-model="form.status" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="status in statusOptions" :key="status.value" :value="status.value">{{ status.label }}</option></select></label>
                 </div>
+                <p v-if="belowCdhsMinimum" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">Girilen tutar ÇDHS asgari tutarının altında. En az {{ formatMoney(cdhsMinimum.total) }} olmalıdır.</p>
+                <p v-if="form.errors.net_amount" class="mt-2 text-xs text-rose-600">{{ form.errors.net_amount }}</p>
                 <p v-if="positiveMissing.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">Olumlu sonuç için şu bilgileri tamamlayın: {{ positiveMissing.join(', ') }}.</p>
                 <p v-if="form.errors.status" class="mt-2 text-xs text-rose-600">{{ form.errors.status }}</p>
             </section>

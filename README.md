@@ -31,6 +31,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Teklif kaydedildiğinde unvan, konu etiketleri, fiyatlandırma, ulaşım şekli, tekliflendiren kişi ve teklif tarihini içeren teklif kartı gösterilir.
 - Bekleniyor, olumlu, olumsuz ve iptal durumları; olumlu sonuçta unvan, vergi, iletişim ve adres bilgilerinin tamamlanması zorunludur.
 - KDV hariç fiyat üzerinden kayıt, sabit %20 KDV ve KDV dâhil toplam gösterimi. Fiyat ve fiyat geçmişi başlangıçta gizlidir; kullanıcı istediğinde açabilir.
+- ÇDHS etiketi seçildiğinde, 2026 net asgari ücretinin Ek-1 için %75'i; Ek-2 ve diğer kapsamlar için %50'si taban alınır. Ek-1/Ek-2 tesislerinde seçilen izin ve lisans konularının 2026 net Bakanlık bedellerinin her biri üzerinden ayrıca %5 hesaplanır. Önerilen asgari tutar gösterilir, daha düşük tutar kaydedilmez; hesap özeti teklif kaydında saklanır. Bu özel hesap yalnızca ÇDHS etiketi içindir ve diğer teklif konularına uygulanmaz.
 - Haftalık gönderilen teklifler, bugün/geciken takipler ve filtrelenebilir tüm teklifler; fiyat değişiklik geçmişi.
 - Olumlu sonuçlanan yeni müşteri adayları tesis kaydına dönüştürülür. Mevcut tesis teklifinde cari ve iletişim bilgileri tesis profiline aktarılır; unvan yalnızca açıkça seçildiğinde değiştirilir.
 - Modül seçimi ve erişim rolleri, Çevre Takip ve Atık Takip çalışma alanlarından ayrı tutulur.
@@ -105,6 +106,7 @@ Canlı veritabanında migration çalıştırırken dağıtım kılavuzunu izleyi
 - routes/web.php, routes/console.php — web rotaları ve zamanlanmış işler.
 - app/Services/ComplianceEngine.php — mevzuat yükümlülük motoru.
 - config/environment_permit_catalog.php — izin/lisans konu ve ücret kataloğu.
+- config/cdhs_pricing.php, app/Services/CdhsPricingCalculator.php — ÇDHS teklifinde kullanılan ücret oranları ve asgari tutar hesabı.
 - config/portal_announcements.php — uygulama duyuruları.
 - config/offer_tags.php — Teklif Takip konu etiketleri.
 - scripts/deploy-live.ps1, scripts/deploy-live-remote.sh — canlı dağıtım yardımcıları.

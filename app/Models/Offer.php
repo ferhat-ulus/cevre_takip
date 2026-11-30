@@ -12,13 +12,14 @@ class Offer extends Model
         'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number',
         'contact_name', 'contact_phone', 'contact_email', 'address', 'tags',
         'source_type', 'source_detail', 'inquiry_date', 'sent_date', 'follow_up_date',
-        'preparer_id', 'status', 'net_amount', 'created_by',
+        'preparer_id', 'status', 'net_amount', 'cdhs_pricing_snapshot', 'created_by',
     ];
 
     protected function casts(): array
     {
         return [
             'tags' => 'array',
+            'cdhs_pricing_snapshot' => 'array',
             'inquiry_date' => 'date:Y-m-d',
             'sent_date' => 'date:Y-m-d',
             'follow_up_date' => 'date:Y-m-d',

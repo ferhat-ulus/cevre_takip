@@ -8,6 +8,7 @@ use App\Models\Offer;
 use App\Models\OfferPriceHistory;
 use App\Models\User;
 use App\Services\ComplianceEngine;
+use App\Services\CdhsPricingCalculator;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,6 +66,13 @@ class OfferController extends Controller
             'source_type', 'source_detail', 'inquiry_date', 'sent_date', 'follow_up_date',
             'preparer_id', 'status', 'net_amount',
         ]);
+        $snapshot = $offer->cdhs_pricing_snapshot;
+        $firm = $offer->firm_id ? Firm::query()->find($offer->firm_id) : null;
+        $profile = ($firm?->data ?? [])['profile'] ?? [];
+        $values['cdhs_pricing_snapshot'] = $snapshot;
+        $values['cdhs_permit_scope'] = $snapshot['scope'] ?? $this->permitScope($profile['izinKonusu'] ?? '');
+        $values['cdhs_permit_topic_keys'] = $snapshot['permit_topic_keys'] ?? ($profile['permitTopicKeys'] ?? []);
+        $values['cdhs_license_topic_keys'] = $snapshot['license_topic_keys'] ?? ($profile['licenseTopicKeys'] ?? []);
         $values['sync_firm_name'] = false;
 
         return Inertia::render('TeklifTakipForm', $this->formData($values, $offer->priceHistory->map(fn ($history) => [
@@ -157,8 +165,36 @@ class OfferController extends Controller
             'preparer_id' => ['required', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('active', true))],
             'status' => ['required', Rule::in(self::STATUSES)],
             'net_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
+            'cdhs_permit_scope' => ['nullable', Rule::in(['ek1', 'ek2', 'other'])],
+            'cdhs_permit_topic_keys' => ['nullable', 'array'],
+            'cdhs_permit_topic_keys.*' => ['string', 'distinct', Rule::in(collect(config('environment_permit_catalog.permits'))->pluck('key')->all())],
+            'cdhs_license_topic_keys' => ['nullable', 'array'],
+            'cdhs_license_topic_keys.*' => ['string', 'distinct', Rule::in(collect(config('environment_permit_catalog.licenses'))->pluck('key')->all())],
             'sync_firm_name' => ['nullable', 'boolean'],
         ]);
+
+        if (in_array('ÇDHS', $validated['tags'], true)) {
+            if (blank($validated['cdhs_permit_scope'] ?? null)) {
+                throw ValidationException::withMessages(['cdhs_permit_scope' => 'ÇDHS teklifi için tesis ek kapsamını seçin.']);
+            }
+            $calculator = app(CdhsPricingCalculator::class);
+            $snapshot = $calculator->calculate(
+                $validated['cdhs_permit_scope'],
+                $validated['cdhs_permit_topic_keys'] ?? [],
+                $validated['cdhs_license_topic_keys'] ?? [],
+            );
+            if (($validated['net_amount'] ?? null) === null || $validated['net_amount'] === '') {
+                $validated['net_amount'] = $snapshot['minimum_net_amount'];
+            } elseif ((float) $validated['net_amount'] + 0.00001 < $snapshot['minimum_net_amount']) {
+                throw ValidationException::withMessages([
+                    'net_amount' => 'ÇDHS için hesaplanan asgari KDV hariç teklif tutarı '.number_format($snapshot['minimum_net_amount'], 2, ',', '.').' TL. Tutarı bu değere yükseltin.',
+                ]);
+            }
+            $validated['cdhs_pricing_snapshot'] = $snapshot;
+        } else {
+            $validated['cdhs_pricing_snapshot'] = null;
+        }
+        unset($validated['cdhs_permit_scope'], $validated['cdhs_permit_topic_keys'], $validated['cdhs_license_topic_keys']);
 
         if ($validated['source_type'] !== 'web' && blank($validated['source_detail'] ?? null)) {
             throw ValidationException::withMessages(['source_detail' => 'Seçilen ulaşım kaynağı için ad veya açıklama girin.']);
@@ -255,6 +291,9 @@ class OfferController extends Controller
                 'contact_name' => $profile['contactName'] ?? ($firm->data['contact'] ?? ''),
                 'contact_phone' => $profile['phone'] ?? '', 'contact_email' => $profile['email'] ?? '',
                 'address' => $profile['address'] ?? '',
+                'permit_scope' => $this->permitScope($profile['izinKonusu'] ?? ''),
+                'permit_topic_keys' => array_values($profile['permitTopicKeys'] ?? []),
+                'license_topic_keys' => array_values($profile['licenseTopicKeys'] ?? []),
             ];
         })->values();
 
@@ -266,7 +305,16 @@ class OfferController extends Controller
             'tags' => config('offer_tags'),
             'sourceOptions' => $this->sourceOptions(),
             'statusOptions' => $this->statusOptions(),
+            'cdhsPricing' => app(CdhsPricingCalculator::class)->setup(),
         ];
+    }
+
+    private function permitScope(string $value): string
+    {
+        $normalized = mb_strtolower($value, 'UTF-8');
+        if (str_contains($normalized, 'ek-1') || str_contains($normalized, 'ek 1')) return 'ek1';
+        if (str_contains($normalized, 'ek-2') || str_contains($normalized, 'ek 2')) return 'ek2';
+        return 'other';
     }
 
     private function serialize(Offer $offer, CarbonImmutable $today): array
