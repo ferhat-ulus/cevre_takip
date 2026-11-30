@@ -6,6 +6,7 @@ import PlatformLayout from '@/layouts/PlatformLayout.vue';
 defineOptions({ layout: PlatformLayout });
 const props = defineProps({ offer: Object, priceHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, cdhsPricing: Object });
 const page = usePage();
+const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const isEditing = computed(() => Boolean(props.offer?.id));
 const form = useForm(props.offer ? { ...props.offer } : {
     firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
@@ -195,8 +196,8 @@ const useCdhsMinimum = () => {
                 <h2 class="font-bold text-slate-900 dark:text-white">Teklif konusu ve kaynak</h2>
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">En az bir konu etiketi seçilmelidir.</p>
                 <input v-model="tagQuery" type="search" placeholder="Etiketlerde ara" class="mt-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-                <div class="mt-3 grid max-h-64 grid-cols-1 gap-2 overflow-y-auto rounded-lg border border-slate-200 p-3 sm:grid-cols-2 dark:border-slate-700">
-                    <label v-for="tag in filteredTags" :key="tag" class="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200"><input v-model="form.tags" type="checkbox" :value="tag" class="mt-0.5 rounded"><span>{{ tag }}</span></label>
+                <div class="mt-3 grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-3 lg:grid-cols-4 dark:border-slate-700">
+                    <label v-for="tag in filteredTags" :key="tag" class="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-slate-50 px-2 py-1.5 text-[11px] leading-tight text-slate-700 hover:bg-indigo-50 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"><input v-model="form.tags" type="checkbox" :value="tag" class="shrink-0 rounded"><span class="min-w-0">{{ tag }}</span></label>
                 </div>
                 <p v-if="form.errors.tags" class="mt-2 text-xs text-rose-600">En az bir geçerli etiket seçin.</p>
                 <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -209,13 +210,13 @@ const useCdhsMinimum = () => {
             </section>
 
             <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
-                <h2 class="font-bold text-slate-900 dark:text-white">Tarih ve sorumlu</h2>
+                <h2 class="font-bold text-slate-900 dark:text-white">Teklif tarihleri</h2>
                 <div class="mt-4 grid gap-3 sm:grid-cols-3">
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İlk temas tarihi *<input v-model="form.inquiry_date" type="date" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Teklif gönderim tarihi<input v-model="form.sent_date" type="date" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Sonraki takip tarihi<input v-model="form.follow_up_date" type="date" :min="form.sent_date || undefined" @input="followUpTouched = true" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><span v-if="form.sent_date" class="mt-1 block font-normal">Gönderimden 7 gün sonrası otomatik önerilir.</span></label>
                     <button v-if="!form.sent_date" type="button" class="text-left text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="setSentToday">Teklif bugün gönderildi olarak işaretle</button>
-                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Teklifi hazırlayan kişi<select v-model="form.preparer_id" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option :value="null" disabled>Kişi seçin</option><option v-for="person in preparers" :key="person.id" :value="person.id">{{ person.name }}</option></select></label>
+                    <label v-if="isAdmin" class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Teklifi hazırlayan kişi<select v-model="form.preparer_id" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option :value="null" disabled>Kişi seçin</option><option v-for="person in preparers" :key="person.id" :value="person.id">{{ person.name }}</option></select></label>
                 </div>
             </section>
 

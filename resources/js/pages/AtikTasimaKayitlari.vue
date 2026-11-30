@@ -663,6 +663,7 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                 </div>
                 </div>
             </fieldset>
+            <p v-if="!edition && form.producer_name && !String(form.tdn ?? '').trim()" role="status" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">TDN girilmedi: {{ form.producer_name }} adına oluşturulan bu kayıt TDN bilgisi olmadan kaydedilecek.</p>
             <div v-if="confirmingMissing && missingNumbers.length" class="space-y-2 rounded-lg border border-amber-500 p-3">
                 <p role="alert">{{ missingNumbers.join(' ve ') }} eksik. Bu numaralar olmadan kaydetmek istiyor musun?</p>
                 <button type="submit" value="confirm-missing" :disabled="form.processing" class="mr-3 rounded-lg bg-amber-800 px-4 py-2 text-white">Eksik bilgilerle kaydet</button>

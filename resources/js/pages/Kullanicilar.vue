@@ -78,6 +78,13 @@ const allFirmsSelected = computed(() =>
     consultantFirmList.value.length > 0 && selectedFirmIds.value.length === consultantFirmList.value.length
 );
 const emptyModuleAccesses = () => Object.fromEntries(props.modules.map((module) => [module.id, '']));
+const setModuleAccess = (module, enabled) => {
+    if (!enabled) {
+        form.value.module_accesses[module.id] = '';
+        return;
+    }
+    if (!form.value.module_accesses[module.id]) form.value.module_accesses[module.id] = 'advisor';
+};
 
 const openHandoverModal = (user, deactivate = false) => {
     selectedConsultant.value = user;
@@ -452,26 +459,21 @@ const submitHandover = async () => {
                     </label>
                     <div v-if="form.role === 'employee'" class="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                         <label class="block text-xs font-semibold dark:text-slate-300">Modül erişimleri</label>
-                        <p class="text-[10px] text-slate-500">Erişimi olmayan kullanıcı ilgili modülü hiç görmez.</p>
-                        <div v-for="module in modules" :key="module.id" class="grid grid-cols-[1fr_auto] items-center gap-3 border-t border-slate-100 pt-2 first:border-t-0 first:pt-0 dark:border-slate-700">
-                            <div>
-                                <p class="text-xs font-medium dark:text-slate-200">{{ module.name }}</p>
-                                <p v-if="!module.is_active" class="text-[10px] text-amber-600">Henüz kullanıma açılmadı</p>
+                        <p class="text-[10px] text-slate-500">Erişim verilecek modülleri işaretleyin.</p>
+                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div v-for="module in modules" :key="module.id" class="min-w-0 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                                <label class="flex cursor-pointer items-center gap-2 text-xs font-medium dark:text-slate-200">
+                                    <input type="checkbox" :checked="Boolean(form.module_accesses[module.id])" class="rounded" @change="setModuleAccess(module, $event.target.checked)">
+                                    <span>{{ module.name }}</span>
+                                </label>
+                                <p v-if="!module.is_active" class="ml-5 text-[10px] text-amber-600">Henüz kullanıma açılmadı</p>
+                                <select v-if="form.module_accesses[module.id] && module.key === 'environment'" v-model="form.module_accesses[module.id]" aria-label="Çevre Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <option value="advisor">Danışman</option><option value="viewer">Görüntüleyici</option>
+                                </select>
+                                <select v-else-if="form.module_accesses[module.id] && module.key === 'waste'" v-model="form.module_accesses[module.id]" aria-label="Atık Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <option value="viewer">Yalnızca istatistikler</option><option value="advisor">Atık Takip erişimi</option>
+                                </select>
                             </div>
-                            <select v-if="module.key === 'environment'" v-model="form.module_accesses[module.id]" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-                                <option value="">Erişim yok</option>
-                                <option value="advisor">Danışman</option>
-                                <option value="viewer">Görüntüleyici</option>
-                            </select>
-                            <select v-else-if="module.key === 'waste'" v-model="form.module_accesses[module.id]" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-                                <option value="">Erişim yok</option>
-                                <option value="viewer">Yalnızca istatistikler</option>
-                                <option value="advisor">Atık Takip erişimi</option>
-                            </select>
-                            <select v-else :value="form.module_accesses[module.id] ? 'granted' : ''" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white" @change="form.module_accesses[module.id] = $event.target.value === 'granted' ? 'advisor' : ''">
-                                <option value="">Erişim yok</option>
-                                <option value="granted">Erişim var</option>
-                            </select>
                         </div>
                     </div>
                     <p v-else class="rounded-lg bg-indigo-50 p-2 text-[10px] text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">Sistem yöneticileri tüm modüllere tam erişime sahiptir.</p>
@@ -533,26 +535,21 @@ const submitHandover = async () => {
                     </div>
                     <div v-if="form.role === 'employee'" class="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                         <label class="block text-xs font-semibold dark:text-slate-300">Modül erişimleri</label>
-                        <p class="text-[10px] text-slate-500">Erişimi olmayan kullanıcı ilgili modülü hiç görmez.</p>
-                        <div v-for="module in modules" :key="module.id" class="grid grid-cols-[1fr_auto] items-center gap-3 border-t border-slate-100 pt-2 first:border-t-0 first:pt-0 dark:border-slate-700">
-                            <div>
-                                <p class="text-xs font-medium dark:text-slate-200">{{ module.name }}</p>
-                                <p v-if="!module.is_active" class="text-[10px] text-amber-600">Henüz kullanıma açılmadı</p>
+                        <p class="text-[10px] text-slate-500">Erişim verilecek modülleri işaretleyin.</p>
+                        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <div v-for="module in modules" :key="module.id" class="min-w-0 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                                <label class="flex cursor-pointer items-center gap-2 text-xs font-medium dark:text-slate-200">
+                                    <input type="checkbox" :checked="Boolean(form.module_accesses[module.id])" class="rounded" @change="setModuleAccess(module, $event.target.checked)">
+                                    <span>{{ module.name }}</span>
+                                </label>
+                                <p v-if="!module.is_active" class="ml-5 text-[10px] text-amber-600">Henüz kullanıma açılmadı</p>
+                                <select v-if="form.module_accesses[module.id] && module.key === 'environment'" v-model="form.module_accesses[module.id]" aria-label="Çevre Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <option value="advisor">Danışman</option><option value="viewer">Görüntüleyici</option>
+                                </select>
+                                <select v-else-if="form.module_accesses[module.id] && module.key === 'waste'" v-model="form.module_accesses[module.id]" aria-label="Atık Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <option value="viewer">Yalnızca istatistikler</option><option value="advisor">Atık Takip erişimi</option>
+                                </select>
                             </div>
-                            <select v-if="module.key === 'environment'" v-model="form.module_accesses[module.id]" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-                                <option value="">Erişim yok</option>
-                                <option value="advisor">Danışman</option>
-                                <option value="viewer">Görüntüleyici</option>
-                            </select>
-                            <select v-else-if="module.key === 'waste'" v-model="form.module_accesses[module.id]" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
-                                <option value="">Erişim yok</option>
-                                <option value="viewer">Yalnızca istatistikler</option>
-                                <option value="advisor">Atık Takip erişimi</option>
-                            </select>
-                            <select v-else :value="form.module_accesses[module.id] ? 'granted' : ''" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white" @change="form.module_accesses[module.id] = $event.target.value === 'granted' ? 'advisor' : ''">
-                                <option value="">Erişim yok</option>
-                                <option value="granted">Erişim var</option>
-                            </select>
                         </div>
                     </div>
                     <p v-else class="rounded-lg bg-indigo-50 p-2 text-[10px] text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">Sistem yöneticileri tüm modüllere tam erişime sahiptir.</p>

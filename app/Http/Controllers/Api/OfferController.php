@@ -101,12 +101,12 @@ class OfferController extends Controller
             return Offer::create($values);
         });
 
-        return redirect()->route('offers.edit', $offer)->with('success', 'Teklif kaydı oluşturuldu.');
+        return redirect()->route('offers.index')->with('success', 'Teklif kaydı oluşturuldu.');
     }
 
     public function update(Request $request, Offer $offer)
     {
-        $values = $this->validated($request);
+        $values = $this->validated($request, $offer);
 
         DB::transaction(function () use ($request, $offer, $values): void {
             $locked = Offer::query()->lockForUpdate()->findOrFail($offer->id);
@@ -143,8 +143,9 @@ class OfferController extends Controller
         return redirect()->route('offers.index')->with('success', 'Teklif kaydı güncellendi.');
     }
 
-    private function validated(Request $request): array
+    private function validated(Request $request, ?Offer $offer = null): array
     {
+        $isAdmin = $request->user()->role === 'admin';
         $validated = $request->validate([
             'firm_id' => ['nullable', 'required_if:customer_type,existing', 'string', 'exists:firms,id'],
             'customer_type' => ['required', Rule::in(['existing', 'prospect'])],
@@ -162,7 +163,7 @@ class OfferController extends Controller
             'inquiry_date' => ['required', 'date_format:Y-m-d'],
             'sent_date' => ['nullable', 'date_format:Y-m-d'],
             'follow_up_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:sent_date'],
-            'preparer_id' => ['required', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('active', true))],
+            'preparer_id' => [$isAdmin ? 'required' : 'nullable', 'integer', Rule::exists('users', 'id')->where(fn ($query) => $query->where('active', true))],
             'status' => ['required', Rule::in(self::STATUSES)],
             'net_amount' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
             'note' => ['nullable', 'string', 'max:5000'],
@@ -173,6 +174,10 @@ class OfferController extends Controller
             'cdhs_license_topic_keys.*' => ['string', 'distinct', Rule::in(collect(config('environment_permit_catalog.licenses'))->pluck('key')->all())],
             'sync_firm_name' => ['nullable', 'boolean'],
         ]);
+
+        $validated['preparer_id'] = $isAdmin
+            ? (int) $validated['preparer_id']
+            : ($offer?->preparer_id ?? $request->user()->id);
 
         if (in_array('ÇDHS', $validated['tags'], true)) {
             if (blank($validated['cdhs_permit_scope'] ?? null)) {
