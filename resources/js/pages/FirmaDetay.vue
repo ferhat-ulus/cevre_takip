@@ -305,15 +305,6 @@ const changeItemState = (key, state) => {
                 </div>
                 <div class="bg-white dark:bg-[#1e293b] p-5 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
                     <h3 class="text-lg font-bold text-slate-800 dark:text-white mb-4 border-b pb-2 dark:border-slate-700">Tesis Profili</h3>
-                    <div class="mb-5 space-y-3 border-b border-slate-200 pb-5 dark:border-slate-700">
-                        <h4 class="text-sm font-semibold text-slate-800 dark:text-slate-200">Cari ve iletişim bilgileri</h4>
-                        <label class="block text-xs font-medium dark:text-slate-400">Vergi dairesi<input v-model="form.profile.taxOffice" :disabled="!canEdit" class="mt-1 w-full rounded-md border border-slate-300 bg-slate-50 p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60"></label>
-                        <label class="block text-xs font-medium dark:text-slate-400">Vergi numarası<input v-model="form.profile.taxNumber" :disabled="!canEdit" class="mt-1 w-full rounded-md border border-slate-300 bg-slate-50 p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60"></label>
-                        <label class="block text-xs font-medium dark:text-slate-400">İletişim kişisi<input v-model="form.profile.contactName" :disabled="!canEdit" class="mt-1 w-full rounded-md border border-slate-300 bg-slate-50 p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60"></label>
-                        <label class="block text-xs font-medium dark:text-slate-400">Telefon<input v-model="form.profile.phone" type="tel" :disabled="!canEdit" class="mt-1 w-full rounded-md border border-slate-300 bg-slate-50 p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60"></label>
-                        <label class="block text-xs font-medium dark:text-slate-400">E-posta<input v-model="form.profile.email" type="email" :disabled="!canEdit" class="mt-1 w-full rounded-md border border-slate-300 bg-slate-50 p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60"></label>
-                        <label class="block text-xs font-medium dark:text-slate-400">Adres<textarea v-model="form.profile.address" rows="3" :disabled="!canEdit" class="mt-1 w-full resize-y rounded-md border border-slate-300 bg-slate-50 p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60"></textarea></label>
-                    </div>
                     
                     <div class="space-y-4 text-sm">
                         <div v-if="canManageEngagement">
