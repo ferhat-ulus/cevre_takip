@@ -1,6 +1,6 @@
 <script setup>
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
@@ -155,6 +155,7 @@ function open(record = {}) {
     form.waste_date = dateKey(record.waste_date) || props.today;
     edition.value = record.id ?? 0;
     formFacilityFocus.value = '';
+    if (record.id) nextTick(() => document.getElementById('transport-record-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 function save(confirmed = false) {
     const pending = Object.keys(facilityTypes).filter(type =>
@@ -616,7 +617,7 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
             <h1 class="text-2xl font-bold">Tüm Taşıma Kayıtları</h1>
             <button v-if="canWrite" class="rounded-lg bg-emerald-700 px-4 py-2 text-white" @click="open()">Yeni taşıma kaydı</button>
         </div>
-        <form v-if="edition !== null" class="space-y-4 rounded-xl border border-slate-500/40 p-4"
+        <form v-if="edition !== null" id="transport-record-form" class="scroll-mt-4 space-y-4 rounded-xl border border-slate-500/40 p-4"
             @submit.prevent="save($event.submitter?.value === 'confirm-missing')" @input="confirmingMissing = false">
             <h2 class="font-bold">{{ edition ? 'MOTAT kaydını düzenle' : 'Yeni MOTAT kaydı' }}</h2>
             <fieldset v-for="group in fieldGroups" :key="group.title" class="rounded-lg border border-slate-500/30 p-3">
@@ -757,8 +758,8 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                             <span v-else-if="tab === 'adr' && key === 'un_number' && adrRow !== record.id" class="block text-xs">{{ !adrCatalog[record.un_number] && !record.adr_reference ? 'Katalog dışında · İnceleme gerekli' : record.adr_approved_at ? 'Onaylı' : 'Onay bekliyor' }}</span>
                         </td>
                         <td class="space-x-2 whitespace-nowrap p-3 max-md:flex max-md:flex-wrap max-md:gap-3 max-md:whitespace-normal max-md:px-0 max-md:py-2">
-                            <button class="underline" @click="detail = record">Detay</button>
-                            <button v-if="tab === 'motat' && editable(record)" class="underline" @click="open(record)">Düzenle</button>
+                            <button type="button" class="underline" @click="detail = record">Detay</button>
+                            <button v-if="tab === 'motat' && editable(record)" type="button" class="underline" @click="open(record)">Düzenle</button>
                             <button v-if="admin && tab === 'motat' && editable(record)" type="button" class="underline text-red-700 dark:text-red-300" @click="markNotOccurred(record)">Gerçekleşmedi</button>
                             <span v-if="admin && record.transport_status === 'cancelled'" class="font-semibold">Gerçekleşmedi</span>
                             <template v-if="tab === 'adr' && canClassifyAdr && record.transport_status !== 'cancelled'">
