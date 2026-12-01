@@ -21,7 +21,7 @@ class AnnouncementController extends Controller
 
         return collect($announcements)->map(fn ($announcement, $key) => [
             ...$announcement, 'key' => $key, 'acknowledgedAt' => $reads->get($key),
-        ])->values()->all();
+        ])->sortByDesc('publishedAt')->values()->all();
     }
 
     public function index(Request $request)
