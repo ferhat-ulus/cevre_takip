@@ -96,7 +96,7 @@ const tab = ref('motat');
 const params = new URLSearchParams(window.location.search);
 const filterDate = key => /^\d{4}-\d{2}-\d{2}$/.test(params.get(key) || '') ? params.get(key) : '';
 const filters = ref({ search: '', from: filterDate('from'), to: filterDate('to'), producer: '', processor: '', order: 'desc',
-    cancelled: false });
+    cancelled: false, missingPlate: params.get('missingPlate') === '1' });
 const invalidExportDates = computed(() => filters.value.from && filters.value.to && filters.value.to < filters.value.from);
 const importFile = ref(null);
 const importPreview = ref(null);
@@ -375,20 +375,31 @@ function matchingIds(type, query) {
         : matchingFacilities(type, query);
     return new Set(groups.flatMap(group => [...group.ids]));
 }
+const normalizePlate = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const monthLastDay = month => String(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()).padStart(2, '0');
 const filtered = computed(() => {
-    const { search, from, to, producer, processor, order, cancelled } = filters.value;
+    const { search, from, to, producer, processor, order, cancelled, missingPlate } = filters.value;
     const producerIds = matchingIds('producer', producer);
     const processorIds = matchingIds('processor', processor);
     const result = props.records.filter(record => {
         const day = dateKey(record.waste_date);
         return (!from || day >= from) && (!to || day <= to)
             && (cancelled === (record.transport_status === 'cancelled'))
+            && (!missingPlate || !normalizePlate(record.plate))
             && (!producerIds || producerIds.has(record.id))
             && (!processorIds || processorIds.has(record.id))
             && Object.values(record).some(value => String(value ?? '').toLocaleLowerCase('tr').includes(search.trim().toLocaleLowerCase('tr')));
     });
     return order === 'asc' ? result.reverse() : result;
 });
+const missingPlateCount = computed(() => props.records.filter(record => record.transport_status !== 'cancelled'
+    && !normalizePlate(record.plate)).length);
+function showMissingPlateRecords() {
+    tab.value = 'motat';
+    filters.value = { search: '', from: '', to: '', producer: '', processor: '', order: 'desc', cancelled: false, missingPlate: true };
+    selectedFacilities.value = {};
+    detail.value = null;
+}
 const inputStyle = 'w-full rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-800 dark:text-white dark:scheme-dark';
 const pageSize = 25;
 const page = ref(1);
@@ -398,7 +409,7 @@ const visibleRecords = computed(() => filtered.value.slice(pageStart.value, page
 watch(filters, () => { page.value = 1; }, { deep: true });
 watch(pageCount, count => { page.value = Math.min(page.value, count); });
 const columns = computed(() => tab.value === 'motat'
-    ? { waste_date: 'Tarih', waste_code: 'Atık kodu', waste_name: 'Açıklama', tkn: 'TKN', tdn: 'TDN', producer_name: 'Üretici', processor_name: 'İşleme tesisi' }
+    ? { waste_date: 'Tarih', waste_code: 'Atık kodu', waste_name: 'Açıklama', tkn: 'TKN', tdn: 'TDN', ...(props.admin ? { plate: 'Plaka' } : {}), producer_name: 'Üretici', processor_name: 'İşleme tesisi' }
     : { waste_date: 'Tarih', waste_code: 'Atık kodu', un_number: 'UN', adr_name: 'ADR adı', adr_class: 'Sınıf', producer_name: 'Üretici tesis unvanı', address: 'Üretici adresi', processor_name: 'İşleme tesisi unvanı', processor_address: 'İşleme tesisi adresi', producer_vkn: 'Üretici VKN', processor_vkn: 'Alıcı VKN' });
 if (props.canWrite && new URLSearchParams(window.location.search).has('yeni')) open();
 
@@ -411,7 +422,6 @@ const annualVehicleTargets = monthlyVehicleTargets.map(goal => ({ ...goal, targe
 const targetPercentage = (actual, target) => new Intl.NumberFormat('tr-TR', {
     style: 'percent', maximumFractionDigits: 1,
 }).format(actual / target);
-const normalizePlate = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const latestVehicleRecord = props.records.find(record => vehiclePlates.includes(normalizePlate(record.plate)));
 const statisticsViewMode = ref('month');
 const statisticsMonth = ref(props.vehicleStatisticsData?.initialMonth || dateKey(latestVehicleRecord?.waste_date || props.today).slice(0, 7));
@@ -502,8 +512,18 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
         </div>
         <p v-if="statisticsViewMode === 'month'">Çalışma günü, seçili ayda araç için en az bir taşıma satırı bulunan tarihtir. Aynı gün aynı üreticideki atık kalemleri tek tesis günü olarak sayılır.</p>
         <p v-else>Yıllık toplamlar seçilen takvim yılındaki kayıtlardan hesaplanır. Hedefler aylık hedeflerin 12 katıdır; yıl tamamlanmadıysa gerçekleşen toplam yıl sonu tahmini içermez.</p>
-        <p v-if="statisticsViewMode === 'month' && vehicleStats.missingPlates" class="text-amber-700 dark:text-amber-300">{{ vehicleStats.missingPlates }} satırda plaka eksik.</p>
-        <p v-if="statisticsViewMode === 'year' && annualVehicleStats.missingPlates" class="text-amber-700 dark:text-amber-300">{{ annualVehicleStats.missingPlates }} satırda plaka eksik.</p>
+        <a v-if="admin && statisticsViewMode === 'month' && vehicleStats.missingPlates"
+            :href="`/atik-takip/kayitlar?missingPlate=1&from=${statisticsMonth}-01&to=${statisticsMonth}-${monthLastDay(statisticsMonth)}`"
+            class="inline-flex rounded-lg border border-amber-500/50 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 underline dark:bg-amber-950/30 dark:text-amber-200">
+            {{ vehicleStats.missingPlates }} satırda plaka eksik · Kayıtları aç
+        </a>
+        <a v-if="admin && statisticsViewMode === 'year' && annualVehicleStats.missingPlates"
+            :href="`/atik-takip/kayitlar?missingPlate=1&from=${statisticsYear}-01-01&to=${statisticsYear}-12-31`"
+            class="inline-flex rounded-lg border border-amber-500/50 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 underline dark:bg-amber-950/30 dark:text-amber-200">
+            {{ annualVehicleStats.missingPlates }} satırda plaka eksik · Kayıtları aç
+        </a>
+        <p v-if="!admin && statisticsViewMode === 'month' && vehicleStats.missingPlates" class="text-amber-700 dark:text-amber-300">{{ vehicleStats.missingPlates }} satırda plaka eksik.</p>
+        <p v-if="!admin && statisticsViewMode === 'year' && annualVehicleStats.missingPlates" class="text-amber-700 dark:text-amber-300">{{ annualVehicleStats.missingPlates }} satırda plaka eksik.</p>
         <article v-for="vehicle in (statisticsViewMode === 'month' ? vehicleStats.vehicles : annualVehicleStats.vehicles)" :key="vehicle.plate" class="space-y-3 rounded-lg border border-slate-500/40 p-4">
             <h2 class="text-lg font-semibold">{{ vehicle.plate }}</h2>
             <div class="grid gap-3 sm:grid-cols-2">
@@ -704,7 +724,11 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
         <div class="flex flex-wrap items-center gap-4">
             <button v-for="name in ['motat', 'adr']" :key="name" :aria-pressed="tab === name" class="rounded border px-3 py-1" :class="tab === name ? 'bg-emerald-700 text-white' : ''" @click="tab = name">{{ name.toUpperCase() }}</button>
             <span>{{ filtered.length }} / {{ records.length }} kayıt</span>
-            <button class="underline" @click="filters = { search: '', from: '', to: '', producer: '', processor: '', order: 'desc', cancelled: false }; selectedFacilities = {}">Filtreleri temizle</button>
+            <button v-if="admin && missingPlateCount" type="button" class="rounded border border-amber-500/60 px-3 py-1 font-semibold text-amber-800 underline dark:text-amber-200" :aria-pressed="filters.missingPlate" @click="showMissingPlateRecords">
+                Plakası eksik kayıtlar · {{ missingPlateCount }}
+            </button>
+            <span v-if="filters.missingPlate" class="rounded bg-amber-100 px-2 py-1 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Yalnızca plakası eksik kayıtlar</span>
+            <button class="underline" @click="filters = { search: '', from: '', to: '', producer: '', processor: '', order: 'desc', cancelled: false, missingPlate: false }; selectedFacilities = {}">Filtreleri temizle</button>
             <a v-if="!invalidExportDates" :href="excelUrl" class="rounded-lg border border-emerald-700 px-3 py-2 font-semibold text-emerald-800 dark:text-emerald-300"
                 title="Seçilen tarih aralığındaki tüm kayıtları aylık sayfalara aktar">Aylık Excel indir</a>
         </div>
