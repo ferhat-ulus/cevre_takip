@@ -650,7 +650,7 @@ class WasteTransportController extends Controller
             'processor_vkn' => 'nullable|string|max:20',
             'observed_amount' => 'nullable|string|max:200',
             'period' => 'nullable|string|max:100',
-            'plate' => $admin ? 'nullable|string|max:100' : 'prohibited',
+            'plate' => $admin ? 'nullable|in:34PFH301,34PTR373' : 'prohibited',
         ]);
         $newFacilities = $fields['new_facility'] ?? [];
         $facilityRecords = $fields['facility_record'] ?? [];

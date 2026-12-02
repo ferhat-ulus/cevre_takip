@@ -83,6 +83,7 @@ const fields = {
     observed_amount: 'Gözlenen miktar', period: 'Periyot',
     ...(props.admin ? { plate: 'Plaka' } : {}),
 };
+const vehiclePlates = ['34PFH301', '34PTR373'];
 const edition = ref(null);
 const confirmingMissing = ref(false);
 const requiredFields = ['waste_date', 'waste_code', 'producer_name', 'processor_name'];
@@ -413,7 +414,6 @@ const columns = computed(() => tab.value === 'motat'
     : { waste_date: 'Tarih', waste_code: 'Atık kodu', un_number: 'UN', adr_name: 'ADR adı', adr_class: 'Sınıf', producer_name: 'Üretici tesis unvanı', address: 'Üretici adresi', processor_name: 'İşleme tesisi unvanı', processor_address: 'İşleme tesisi adresi', producer_vkn: 'Üretici VKN', processor_vkn: 'Alıcı VKN' });
 if (props.canWrite && new URLSearchParams(window.location.search).has('yeni')) open();
 
-const vehiclePlates = ['34PFH301', '34PTR373'];
 const monthlyVehicleTargets = [
     { label: 'Çalışma günü hedefi', field: 'workingDays', target: 26 },
     { label: 'Üretici tesis ziyareti hedefi', field: 'producerDayCount', target: 52 },
@@ -648,6 +648,10 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                     @keydown.esc="formFacilityFocus = ''">
                     <label :for="'transport-' + key">{{ fields[key] }}<span v-if="requiredFields.includes(key)" class="text-red-600 dark:text-red-300"> *</span></label>
                     <p v-if="key === 'waste_name'" id="transport-waste_name" class="mt-1 rounded-lg bg-slate-100 p-3 dark:bg-slate-800">{{ form.waste_name || 'Atık kodu girildiğinde açıklama burada görünür.' }}</p>
+                    <select v-else-if="key === 'plate'" :id="'transport-' + key" v-model="form.plate" :class="inputStyle">
+                        <option value="">Plaka seçin</option>
+                        <option v-for="plate in vehiclePlates" :key="plate" :value="plate">{{ plate }}</option>
+                    </select>
                     <input v-else v-model="form[key]" :class="inputStyle" :type="key === 'waste_date' ? 'date' : 'text'"
                         :id="'transport-' + key" autocomplete="off"
                         :readonly="key === 'waste_name'"
