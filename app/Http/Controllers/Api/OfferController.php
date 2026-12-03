@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Firm;
 use App\Models\Offer;
+use App\Models\OfferDeletionRequest;
 use App\Models\OfferPriceHistory;
 use App\Models\OfferRevisionHistory;
 use App\Models\User;
@@ -37,6 +38,23 @@ class OfferController extends Controller
         $weekly = (clone $base)->whereNotNull('sent_date')->whereBetween('sent_date', [$weekStart, $weekEnd])
             ->orderBy('sent_date')->orderBy('customer_name')->get();
         $all = (clone $base)->orderByDesc('updated_at')->get();
+        $pendingOfferIds = OfferDeletionRequest::query()->where('status', 'pending')->whereNotNull('offer_id')
+            ->pluck('offer_id')->map(fn ($id) => (int) $id)->all();
+        $pendingDeletionRequests = $request->user()->role === 'admin'
+            ? (OfferDeletionRequest::query()->with('requester:id,name')->where('status', 'pending')->orderBy('created_at')->get()
+                ->map(fn (OfferDeletionRequest $deletionRequest) => [
+                    'id' => $deletionRequest->id,
+                    'offer_id' => $deletionRequest->offer_id,
+                    'offer' => $deletionRequest->offer_snapshot,
+                    'reason' => $deletionRequest->reason,
+                    'requested_by' => $deletionRequest->requester?->name ?? 'Bilinmiyor',
+                    'created_at' => $deletionRequest->created_at?->toIso8601String(),
+                ])->values())
+            : [];
+        $serializeWithDeletionStatus = fn (Offer $offer) => [
+            ...$this->serialize($offer, $today),
+            'deletion_pending' => in_array((int) $offer->id, $pendingOfferIds, true),
+        ];
 
         return Inertia::render('TeklifTakip', [
             'weekStart' => $weekStart,
@@ -44,9 +62,10 @@ class OfferController extends Controller
             'weekSentCount' => (clone $base)->whereNotNull('sent_date')->whereBetween('sent_date', [$weekStart, $weekEnd])->count(),
             'followupDueCount' => (clone $active)->whereNotNull('follow_up_date')->whereDate('follow_up_date', $today)->count(),
             'followupOverdueCount' => (clone $active)->whereNotNull('follow_up_date')->whereDate('follow_up_date', '<', $today)->count(),
-            'followups' => $followups->map(fn (Offer $offer) => $this->serialize($offer, $today))->values(),
-            'weeklyOffers' => $weekly->map(fn (Offer $offer) => $this->serialize($offer, $today))->values(),
-            'offers' => $all->map(fn (Offer $offer) => $this->serialize($offer, $today))->values(),
+            'followups' => $followups->map($serializeWithDeletionStatus)->values(),
+            'weeklyOffers' => $weekly->map($serializeWithDeletionStatus)->values(),
+            'offers' => $all->map($serializeWithDeletionStatus)->values(),
+            'pendingDeletionRequests' => $pendingDeletionRequests,
             'tags' => config('offer_tags'),
             'sourceOptions' => $this->sourceOptions(),
             'statusOptions' => $this->statusOptions(),
@@ -173,6 +192,60 @@ class OfferController extends Controller
         });
 
         return redirect()->route('offers.index')->with('success', 'Teklif kaydı güncellendi.');
+    }
+
+    public function requestDeletion(Request $request, Offer $offer)
+    {
+        $request->merge(['reason' => trim((string) $request->input('reason', ''))]);
+        $input = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
+
+        DB::transaction(function () use ($request, $offer, $input): void {
+            $locked = Offer::query()->lockForUpdate()->findOrFail($offer->id);
+            $hasPendingRequest = OfferDeletionRequest::query()->where('offer_id', $locked->id)
+                ->where('status', 'pending')->exists();
+            if ($hasPendingRequest) {
+                throw ValidationException::withMessages(['reason' => 'Bu teklif için zaten yönetici onayı bekleyen bir silme talebi var.']);
+            }
+
+            OfferDeletionRequest::create([
+                'offer_id' => $locked->id,
+                'offer_snapshot' => [
+                    'id' => $locked->id,
+                    'customer_name' => $locked->customer_name,
+                    'tags' => $locked->tags ?? [],
+                    'sent_date' => $locked->sent_date?->toDateString(),
+                    'status' => $locked->status,
+                ],
+                'reason' => $input['reason'],
+                'requested_by' => $request->user()->id,
+                'status' => 'pending',
+            ]);
+        });
+
+        return redirect()->route('offers.index')->with('success', 'Silme talebi yönetici onayına gönderildi. Teklif onaylanana kadar listede kalacak.');
+    }
+
+    public function decideDeletion(Request $request, int $id, string $decision)
+    {
+        abort_unless(in_array($decision, ['approve', 'reject'], true), 404);
+
+        DB::transaction(function () use ($request, $id, $decision): void {
+            $deletionRequest = OfferDeletionRequest::query()->lockForUpdate()->findOrFail($id);
+            abort_unless($deletionRequest->status === 'pending', 409, 'Bu silme talebi daha önce sonuçlandırılmış.');
+
+            $deletionRequest->status = $decision === 'approve' ? 'approved' : 'rejected';
+            $deletionRequest->reviewed_by = $request->user()->id;
+            $deletionRequest->reviewed_at = now('Europe/Istanbul');
+            $deletionRequest->save();
+
+            if ($decision === 'approve' && $deletionRequest->offer_id) {
+                Offer::query()->lockForUpdate()->find($deletionRequest->offer_id)?->delete();
+            }
+        });
+
+        return redirect()->route('offers.index')->with('success', $decision === 'approve'
+            ? 'Silme talebi onaylandı ve teklif kaydı kaldırıldı.'
+            : 'Silme talebi reddedildi; teklif kaydı korundu.');
     }
 
     private function validated(Request $request, ?Offer $offer = null): array

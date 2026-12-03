@@ -32,4 +32,5 @@ class Offer extends Model
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function priceHistory(): HasMany { return $this->hasMany(OfferPriceHistory::class); }
     public function revisionHistory(): HasMany { return $this->hasMany(OfferRevisionHistory::class)->latest('id'); }
+    public function deletionRequests(): HasMany { return $this->hasMany(OfferDeletionRequest::class); }
 }

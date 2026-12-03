@@ -1,11 +1,38 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-const props = defineProps({ weekStart: String, weekEnd: String, weekSentCount: Number, followupDueCount: Number, followupOverdueCount: Number, followups: Array, weeklyOffers: Array, offers: Array, tags: Array, sourceOptions: Array, statusOptions: Array });
+const props = defineProps({ weekStart: String, weekEnd: String, weekSentCount: Number, followupDueCount: Number, followupOverdueCount: Number, followups: Array, weeklyOffers: Array, offers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, pendingDeletionRequests: Array });
 const page = usePage();
+const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
+const deletionForm = useForm({ reason: '' });
+const deletionTarget = ref(null);
+const reviewingDeletionId = ref(null);
+const dateTimeFormat = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+const formatDateTime = value => value ? dateTimeFormat.format(new Date(value)) : '—';
+function openDeletionRequest(offer) {
+    deletionForm.reset();
+    deletionForm.clearErrors();
+    deletionTarget.value = offer;
+}
+function sendDeletionRequest() {
+    if (!deletionTarget.value || !deletionForm.reason.trim()) return;
+    deletionForm.transform(data => ({ ...data, reason: data.reason.trim() }))
+        .post(`/api/teklifler/${deletionTarget.value.id}/silme-talebi`, {
+            preserveScroll: true,
+            onSuccess: () => { deletionTarget.value = null; deletionForm.reset(); },
+        });
+}
+function decideDeletionRequest(request, decision) {
+    if (decision === 'approve' && !window.confirm(`“${request.offer?.customer_name || 'Teklif'}” kaydı kalıcı olarak silinecek. Onaylıyor musunuz?`)) return;
+    reviewingDeletionId.value = request.id;
+    router.post(`/api/teklif-silme-talepleri/${request.id}/${decision}`, {}, {
+        preserveScroll: true,
+        onFinish: () => { reviewingDeletionId.value = null; },
+    });
+}
 const tab = ref('followups');
 const activeFilter = ref('');
 const filters = ref({ customer: '', customerType: '', tag: '', source: '', sentFrom: '', sentTo: '', inquiryFrom: '', inquiryTo: '', followFrom: '', followTo: '', preparer: '', status: '', amountFrom: '', amountTo: '', note: '' });
@@ -108,6 +135,27 @@ const resetFilters = () => {
             <button type="button" class="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-rose-400 dark:border-slate-700 dark:bg-[#1e293b]" @click="tab = 'followups'"><p class="text-sm text-slate-500 dark:text-slate-400">Takibi geciken</p><p class="mt-1 text-2xl font-extrabold text-rose-600">{{ followupOverdueCount }}</p><p class="mt-1 text-xs text-slate-500">Tarihi geçmiş teklifler</p></button>
         </section>
 
+        <section v-if="isAdmin && pendingDeletionRequests?.length" class="space-y-3 rounded-xl border border-rose-300 bg-rose-50 p-4 dark:border-rose-500/40 dark:bg-rose-500/10">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div><h2 class="font-bold text-rose-950 dark:text-rose-100">Teklif silme onayları</h2><p class="text-xs text-rose-800 dark:text-rose-200">Onay vermeden teklifler kaldırılmaz.</p></div>
+                <span class="rounded-full bg-rose-200 px-2.5 py-1 text-xs font-bold text-rose-950 dark:bg-rose-400/20 dark:text-rose-100">{{ pendingDeletionRequests.length }} bekleyen</span>
+            </div>
+            <article v-for="request in pendingDeletionRequests" :key="request.id" class="rounded-lg border border-rose-200 bg-white p-3 dark:border-rose-500/30 dark:bg-slate-900/40">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0 space-y-1">
+                        <h3 class="font-semibold text-slate-900 dark:text-white">{{ request.offer?.customer_name || 'Teklif kaydı' }}</h3>
+                        <p class="text-xs text-slate-600 dark:text-slate-300">{{ (request.offer?.tags || []).join(' · ') || 'Konu belirtilmemiş' }} · Teklif tarihi: {{ formatDay(request.offer?.sent_date) }}</p>
+                        <p class="whitespace-pre-wrap rounded bg-rose-50 p-2 text-sm text-rose-950 dark:bg-rose-950/30 dark:text-rose-100"><strong>Silme notu:</strong> {{ request.reason }}</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Talep eden: {{ request.requested_by }} · {{ formatDateTime(request.created_at) }}</p>
+                    </div>
+                    <div class="flex shrink-0 gap-2">
+                        <button type="button" :disabled="reviewingDeletionId === request.id" class="rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" @click="decideDeletionRequest(request, 'approve')">Onayla ve sil</button>
+                        <button type="button" :disabled="reviewingDeletionId === request.id" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold dark:border-slate-600 disabled:opacity-50" @click="decideDeletionRequest(request, 'reject')">Reddet</button>
+                    </div>
+                </div>
+            </article>
+        </section>
+
         <section class="relative rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#1e293b]" @click="activeFilter = ''">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-700">
                 <div><h2 class="font-bold text-slate-900 dark:text-white">Teklif listesi</h2><p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Fiyatlar başlangıçta gizlidir; görmek için göz simgesini seçin.</p></div>
@@ -120,7 +168,7 @@ const resetFilters = () => {
 
             <div class="w-full">
                 <table class="w-full table-fixed text-left text-xs">
-                    <colgroup><col style="width:17%"><col style="width:12%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:8%"><col style="width:11%"><col style="width:9%"><col style="width:4%"></colgroup>
+                    <colgroup><col style="width:16%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:8%"><col style="width:11%"><col style="width:8%"><col style="width:7%"></colgroup>
                     <thead class="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-800/70 dark:text-slate-400"><tr>
                         <th class="relative px-2 py-2.5"><div class="flex items-center justify-between gap-1"><button type="button" class="min-w-0 text-left font-bold" @click="toggleSort('customer_name')">Müşteri / tesis <span>{{ sortIndicator('customer_name') }}</span></button><button type="button" class="shrink-0 rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700" :class="hasFilter('customer') ? 'text-brand-600' : ''" :aria-expanded="activeFilter === 'customer'" aria-label="Müşteri filtresi" @click.stop="toggleFilter('customer')">⌄</button></div><div v-if="activeFilter === 'customer'" class="absolute left-1 top-full z-40 w-64 rounded-lg border border-slate-200 bg-white p-3 text-left normal-case shadow-xl dark:border-slate-600 dark:bg-slate-800" @click.stop><p class="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Müşteri / tesis filtresi</p><input v-model="filters.customer" type="search" placeholder="Unvan ara" class="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900 dark:text-white"><select v-model="filters.customerType" class="mt-2 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900 dark:text-white"><option value="">Tüm kayıt türleri</option><option value="existing">Mevcut tesis</option><option value="prospect">Müşteri adayı</option></select><button type="button" class="mt-2 text-xs font-semibold text-brand-700" @click="activeFilter = ''">Kapat</button></div></th>
                         <th class="relative px-2 py-2.5"><div class="flex items-center justify-between gap-1"><button type="button" class="min-w-0 text-left font-bold" @click="toggleSort('tags')">Teklif konusu <span>{{ sortIndicator('tags') }}</span></button><button type="button" class="shrink-0 rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700" :class="hasFilter('tags') ? 'text-brand-600' : ''" :aria-expanded="activeFilter === 'tags'" aria-label="Teklif konusu filtresi" @click.stop="toggleFilter('tags')">⌄</button></div><div v-if="activeFilter === 'tags'" class="absolute left-1 top-full z-40 w-60 rounded-lg border border-slate-200 bg-white p-3 text-left normal-case shadow-xl dark:border-slate-600 dark:bg-slate-800" @click.stop><p class="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">Teklif konusu ara</p><input v-model="filters.tag" type="search" placeholder="Konu adını yazın" class="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-900 dark:text-white"><div v-if="filters.tag" class="mt-2 max-h-40 overflow-y-auto rounded-md border border-slate-200 dark:border-slate-700"><button v-for="tag in filteredTagOptions" :key="tag" type="button" class="block w-full px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700" @click="filters.tag = tag; activeFilter = ''">{{ tag }}</button><p v-if="!filteredTagOptions.length" class="px-2 py-2 text-xs text-slate-500">Eşleşen konu yok.</p></div><button v-if="filters.tag" type="button" class="mt-2 text-xs font-semibold text-slate-600 underline dark:text-slate-300" @click="filters.tag = ''">Aramayı temizle</button><button type="button" class="ml-3 mt-2 text-xs font-semibold text-brand-700" @click="activeFilter = ''">Kapat</button></div></th>
@@ -135,7 +183,7 @@ const resetFilters = () => {
                     </tr></thead>
                     <tbody v-if="visibleOffers.length" class="divide-y divide-slate-100 dark:divide-slate-700">
                         <tr v-for="offer in visibleOffers" :key="offer.id" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                            <td class="break-words px-2 py-2 align-top"><p class="font-semibold text-slate-900 dark:text-white">{{ offer.customer_name }}</p><p class="mt-0.5 text-[10px] text-slate-500">{{ offer.customer_type === 'prospect' ? 'Müşteri adayı' : 'Tesis' }}</p></td>
+                            <td class="break-words px-2 py-2 align-top"><p class="font-semibold text-slate-900 dark:text-white">{{ offer.customer_name }}</p><p class="mt-0.5 text-[10px] text-slate-500">{{ offer.customer_type === 'prospect' ? 'Müşteri adayı' : 'Tesis' }}</p><span v-if="offer.deletion_pending" class="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">Silme onayı bekliyor</span></td>
                             <td class="break-words px-2 py-2 align-top"><div class="flex flex-wrap gap-1"><span v-for="tag in offer.tags" :key="tag" class="rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{{ tag }}</span></div></td>
                             <td class="break-words px-2 py-2 align-top text-[11px] text-slate-600 dark:text-slate-300">{{ sourceLabel(offer) }}</td>
                             <td class="break-words px-2 py-2 align-top text-slate-600 dark:text-slate-300"><span>{{ formatDay(offer.sent_date) }}</span><span class="mt-0.5 block text-[10px] text-slate-400">İlk temas: {{ formatDay(offer.inquiry_date) }}</span></td>
@@ -144,12 +192,27 @@ const resetFilters = () => {
                             <td class="break-words px-2 py-2 align-top"><span :class="['inline-block rounded-full px-1.5 py-1 text-[10px] font-semibold', statusClass(offer.status)]">{{ statusLabel(offer.status) }}</span></td>
                             <td class="break-words px-2 py-2 align-top"><template v-if="offer.net_amount !== null"><span v-if="revealed.has(offer.id)" class="text-[10px]"><strong class="block">{{ formatMoney(offer.net_amount) }}</strong><span class="block text-slate-500">KDV {{ formatMoney(offer.vat_amount) }}</span><span class="block text-slate-500">Toplam {{ formatMoney(offer.gross_amount) }}</span></span><span v-else class="text-slate-400">••••••</span><button type="button" class="mt-1 text-[10px] font-semibold text-brand-700 underline dark:text-brand-300" :aria-label="revealed.has(offer.id) ? 'Fiyatı gizle' : 'Fiyatı göster'" @click="togglePrice(offer.id)">{{ revealed.has(offer.id) ? 'Gizle' : 'Göster' }}</button></template><span v-else class="text-slate-400">—</span></td>
                             <td class="break-words px-2 py-2 align-top text-[10px] text-slate-600 dark:text-slate-300"><span :title="offer.note || ''">{{ offer.note || '—' }}</span></td>
-                            <td class="px-2 py-2 text-right align-top"><Link :href="`/teklif-takip/${offer.id}/duzenle`" class="text-[10px] font-semibold text-brand-700 underline dark:text-brand-300">Aç</Link></td>
+                            <td class="px-2 py-2 text-right align-top"><div class="flex flex-wrap justify-end gap-x-2 gap-y-1"><Link :href="`/teklif-takip/${offer.id}/duzenle`" class="text-[10px] font-semibold text-brand-700 underline dark:text-brand-300">Aç</Link><button v-if="!offer.deletion_pending" type="button" title="Yönetici onayına silme talebi gönder" class="text-[10px] font-semibold text-rose-700 underline dark:text-rose-300" @click="openDeletionRequest(offer)">Sil</button><span v-else class="text-[10px] text-amber-700 dark:text-amber-300">Onay bekliyor</span></div></td>
                         </tr>
                     </tbody>
                 </table>
                 <p v-if="!visibleOffers.length" class="p-8 text-center text-sm text-slate-500 dark:text-slate-400">{{ tab === 'followups' && !props.followups.length ? 'Şu an takip tarihi gelen veya geciken teklif yok.' : tab === 'weekly' && !props.weeklyOffers.length ? 'Bu hafta gönderilmiş teklif bulunmuyor.' : 'Seçili filtrelerle eşleşen teklif yok.' }}</p>
             </div>
         </section>
+
+        <div v-if="deletionTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" @click.self="deletionTarget = null">
+            <section role="dialog" aria-modal="true" aria-labelledby="offer-delete-title" class="w-full max-w-lg rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900">
+                <h2 id="offer-delete-title" class="text-lg font-bold text-slate-900 dark:text-white">Teklif için silme talebi</h2>
+                <p class="mt-2 text-sm text-slate-600 dark:text-slate-300"><strong>{{ deletionTarget.customer_name }}</strong> kaydı, yönetici onay verene kadar sistemde kalacak.</p>
+                <label class="mt-4 block text-sm font-semibold text-slate-700 dark:text-slate-200">Silme notu <span class="text-rose-600">(zorunlu)</span>
+                    <textarea v-model="deletionForm.reason" required minlength="3" maxlength="2000" rows="4" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white" placeholder="Bu teklif neden silinmeli?"></textarea>
+                </label>
+                <p v-if="deletionForm.errors.reason" role="alert" class="mt-2 text-sm text-rose-600">{{ deletionForm.errors.reason }}</p>
+                <div class="mt-5 flex justify-end gap-2">
+                    <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold dark:border-slate-600" @click="deletionTarget = null">Vazgeç</button>
+                    <button type="button" :disabled="!deletionForm.reason.trim() || deletionForm.processing" class="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" @click="sendDeletionRequest">{{ deletionForm.processing ? 'Gönderiliyor…' : 'Onaya gönder' }}</button>
+                </div>
+            </section>
+        </div>
     </div>
 </template>
