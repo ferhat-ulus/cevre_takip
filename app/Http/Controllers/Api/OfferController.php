@@ -446,6 +446,8 @@ class OfferController extends Controller
         return [
             'id' => $offer->id, 'firm_id' => $offer->firm_id,
             'customer_type' => $offer->customer_type, 'customer_name' => $offer->customer_name,
+            'contact_name' => $offer->contact_name, 'contact_phone' => $offer->contact_phone,
+            'contact_email' => $offer->contact_email,
             'note' => $offer->note,
             'tags' => $offer->tags ?? [], 'source_type' => $offer->source_type, 'source_detail' => $offer->source_detail,
             'inquiry_date' => $offer->inquiry_date?->toDateString(), 'sent_date' => $offer->sent_date?->toDateString(),
