@@ -31,4 +31,5 @@ class Offer extends Model
     public function preparer(): BelongsTo { return $this->belongsTo(User::class, 'preparer_id'); }
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function priceHistory(): HasMany { return $this->hasMany(OfferPriceHistory::class); }
+    public function revisionHistory(): HasMany { return $this->hasMany(OfferRevisionHistory::class)->latest('id'); }
 }

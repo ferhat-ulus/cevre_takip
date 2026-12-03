@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Firm;
 use App\Models\Offer;
 use App\Models\OfferPriceHistory;
+use App\Models\OfferRevisionHistory;
 use App\Models\User;
 use App\Services\ComplianceEngine;
 use App\Services\CdhsPricingCalculator;
@@ -59,13 +60,16 @@ class OfferController extends Controller
 
     public function edit(Offer $offer)
     {
-        $offer->load(['priceHistory.user:id,name']);
+        $offer->load(['priceHistory.user:id,name', 'revisionHistory.user:id,name']);
         $values = $offer->only([
             'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number',
             'contact_name', 'contact_phone', 'contact_email', 'address', 'tags',
             'source_type', 'source_detail', 'inquiry_date', 'sent_date', 'follow_up_date',
             'preparer_id', 'status', 'net_amount', 'note',
         ]);
+        $values['id'] = $offer->id;
+        $values['created_at'] = $offer->created_at?->toIso8601String();
+        $values['updated_at'] = $offer->updated_at?->toIso8601String();
         $snapshot = $offer->cdhs_pricing_snapshot;
         $firm = $offer->firm_id ? Firm::query()->find($offer->firm_id) : null;
         $profile = ($firm?->data ?? [])['profile'] ?? [];
@@ -78,6 +82,10 @@ class OfferController extends Controller
         return Inertia::render('TeklifTakipForm', $this->formData($values, $offer->priceHistory->map(fn ($history) => [
             'old_net_amount' => $history->old_net_amount,
             'new_net_amount' => $history->new_net_amount,
+            'changed_at' => $history->created_at?->toIso8601String(),
+            'changed_by' => $history->user?->name,
+        ])->values()->all(), $offer->revisionHistory->map(fn ($history) => [
+            'changes' => $history->changes,
             'changed_at' => $history->created_at?->toIso8601String(),
             'changed_by' => $history->user?->name,
         ])->values()->all()));
@@ -137,7 +145,31 @@ class OfferController extends Controller
             }
 
             unset($values['sync_firm_name']);
+            $trackedFields = [
+                'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number', 'contact_name',
+                'contact_phone', 'contact_email', 'address', 'tags', 'source_type', 'source_detail',
+                'inquiry_date', 'sent_date', 'follow_up_date', 'preparer_id', 'status', 'net_amount',
+                'note', 'cdhs_pricing_snapshot',
+            ];
+            $changes = [];
+            foreach ($trackedFields as $field) {
+                if (!array_key_exists($field, $values)) continue;
+                $before = $locked->getAttribute($field);
+                $after = $values[$field];
+                $normalizedBefore = $this->normalizeRevisionValue($field, $before);
+                $normalizedAfter = $this->normalizeRevisionValue($field, $after);
+                if ($normalizedBefore !== $normalizedAfter) {
+                    $changes[$field] = ['before' => $normalizedBefore, 'after' => $normalizedAfter];
+                }
+            }
             $locked->fill($values)->save();
+            if ($changes) {
+                OfferRevisionHistory::create([
+                    'offer_id' => $locked->id,
+                    'changes' => $changes,
+                    'changed_by' => $request->user()->id,
+                ]);
+            }
         });
 
         return redirect()->route('offers.index')->with('success', 'Teklif kaydı güncellendi.');
@@ -286,7 +318,16 @@ class OfferController extends Controller
         ];
     }
 
-    private function formData(?array $offer = null, array $priceHistory = []): array
+    private function normalizeRevisionValue(string $field, mixed $value): mixed
+    {
+        if ($value instanceof \DateTimeInterface) return $value->format('Y-m-d');
+        if ($field === 'net_amount') return $value === null || $value === '' ? null : number_format((float) $value, 2, '.', '');
+        if (in_array($field, ['firm_id', 'preparer_id'], true)) return $value === null || $value === '' ? null : (string) $value;
+        if (in_array($field, ['tags', 'cdhs_pricing_snapshot'], true)) return $value === null || $value === '' ? null : $value;
+        return $value === '' ? null : $value;
+    }
+
+    private function formData(?array $offer = null, array $priceHistory = [], array $revisionHistory = []): array
     {
         $firms = Firm::query()->orderBy('id')->get(['id', 'data'])->map(function (Firm $firm) {
             $profile = $firm->data['profile'] ?? [];
@@ -306,6 +347,7 @@ class OfferController extends Controller
         return [
             'offer' => $offer,
             'priceHistory' => $priceHistory,
+            'revisionHistory' => $revisionHistory,
             'firms' => $firms,
             'preparers' => User::query()->where('active', true)->orderBy('name')->get(['id', 'name']),
             'tags' => config('offer_tags'),

@@ -4,10 +4,11 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-const props = defineProps({ offer: Object, priceHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, cdhsPricing: Object });
+const props = defineProps({ offer: Object, priceHistory: Array, revisionHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, cdhsPricing: Object });
 const page = usePage();
 const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const isEditing = computed(() => Boolean(props.offer?.id));
+const updateConfirmation = ref(false);
 const form = useForm(props.offer ? { ...props.offer } : {
     firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
     contact_name: '', contact_phone: '', contact_email: '', address: '', tags: [],
@@ -92,6 +93,39 @@ const positiveMissing = computed(() => {
     ];
     return required.filter(([key]) => !String(form[key] ?? '').trim()).map(([, label]) => label);
 });
+const revisionFieldLabels = {
+    firm_id: 'Mevcut tesis bağlantısı', customer_type: 'Müşteri türü', customer_name: 'Ticari unvan',
+    tax_office: 'Vergi dairesi', tax_number: 'Vergi numarası', contact_name: 'İletişim kişisi',
+    contact_phone: 'Telefon', contact_email: 'E-posta', address: 'Adres', tags: 'Teklif konuları',
+    source_type: 'Ulaşım kaynağı', source_detail: 'Kaynak açıklaması', inquiry_date: 'İlk temas tarihi',
+    sent_date: 'Teklif gönderim tarihi', follow_up_date: 'Sonraki takip tarihi', preparer_id: 'Teklifi hazırlayan kişi',
+    status: 'Teklif durumu', net_amount: 'Teklif tutarı', note: 'Teklif notu',
+    cdhs_permit_scope: 'ÇDHS tesis kapsamı', cdhs_permit_topic_keys: 'Çevre izin konuları',
+    cdhs_license_topic_keys: 'Çevre lisans konuları',
+};
+const comparable = (key, value) => {
+    if (['tags', 'cdhs_permit_topic_keys', 'cdhs_license_topic_keys'].includes(key)) return JSON.stringify([...(value || [])].sort());
+    if (key === 'net_amount') return value === null || value === '' ? '' : Number(value).toFixed(2);
+    if (key === 'firm_id' || key === 'preparer_id') return value === null || value === '' ? '' : String(value);
+    return String(value ?? '').trim();
+};
+const changedFields = computed(() => Object.keys(revisionFieldLabels).filter(key =>
+    comparable(key, form[key]) !== comparable(key, props.offer?.[key]),
+));
+const effectiveChangedFields = computed(() => [
+    ...changedFields.value,
+    ...(form.sync_firm_name && form.firm_id ? ['sync_firm_name'] : []),
+]);
+const revisionHistory = computed(() => props.revisionHistory || []);
+const latestRevision = computed(() => revisionHistory.value[0] || null);
+const revisionDate = value => value ? new Intl.DateTimeFormat('tr-TR', {
+    dateStyle: 'medium', timeStyle: 'short',
+}).format(new Date(value)) : 'Tarih bilgisi yok';
+const legacyUpdatedAt = computed(() => {
+    const created = props.offer?.created_at ? new Date(props.offer.created_at).getTime() : 0;
+    const updated = props.offer?.updated_at ? new Date(props.offer.updated_at).getTime() : 0;
+    return updated > created + 1000 ? props.offer.updated_at : null;
+});
 
 const addDays = (date, count) => {
     if (!date) return '';
@@ -128,10 +162,17 @@ const setSentToday = () => {
     followUpTouched.value = false;
     form.follow_up_date = addDays(form.sent_date, 7);
 };
-const submit = () => {
+const saveOffer = () => {
     if (form.sent_date && !form.follow_up_date) form.follow_up_date = addDays(form.sent_date, 7);
     if (isEditing.value) form.put(`/api/teklifler/${props.offer.id}`);
     else form.post('/api/teklifler');
+};
+const submit = () => {
+    if (isEditing.value) {
+        updateConfirmation.value = true;
+        return;
+    }
+    saveOffer();
 };
 const formatMoney = value => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Number(value || 0));
 const useCdhsMinimum = () => {
@@ -256,5 +297,37 @@ const useCdhsMinimum = () => {
 
             <div class="flex flex-wrap items-center justify-end gap-3 pb-4"><p v-if="form.errors && Object.keys(form.errors).length" class="mr-auto text-sm text-rose-600">Eksik veya hatalı alanları kontrol edin.</p><Link href="/teklif-takip" class="rounded-lg border border-slate-300 px-4 py-2.5 font-semibold dark:border-slate-600">Vazgeç</Link><button type="submit" :disabled="form.processing || positiveMissing.length > 0" class="rounded-lg bg-brand-600 px-5 py-2.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{{ form.processing ? 'Kaydediliyor…' : 'Teklifi kaydet' }}</button></div>
         </form>
+
+        <div v-if="updateConfirmation" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" @click.self="updateConfirmation = false">
+            <section role="dialog" aria-modal="true" aria-labelledby="offer-update-title" class="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900">
+                <h2 id="offer-update-title" class="text-lg font-bold text-slate-900 dark:text-white">Teklif kaydını güncelle?</h2>
+                <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Bu işlem yeni bir teklif oluşturmayacak; <strong>{{ offer?.customer_name }}</strong> kaydını güncelleyecek.</p>
+                <div v-if="effectiveChangedFields.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
+                    <p class="font-semibold">Değişecek alanlar</p>
+                    <ul class="mt-2 list-inside list-disc">
+                        <li v-for="key in effectiveChangedFields" :key="key">{{ key === 'sync_firm_name' ? 'Tesis unvanını firma kartına eşitle' : revisionFieldLabels[key] }}</li>
+                    </ul>
+                </div>
+                <p v-else class="mt-4 rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">Formda kayıtlı alanlarda bir değişiklik görünmüyor.</p>
+
+                <div class="mt-4 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+                    <p class="font-semibold text-slate-900 dark:text-white">Önceki revizyonlar</p>
+                    <p v-if="revisionHistory.length" class="mt-1 text-slate-600 dark:text-slate-300">Bu teklif {{ revisionHistory.length }} kez düzenlenmiş. En son: {{ latestRevision.changed_by || 'Kullanıcı' }} · {{ revisionDate(latestRevision.changed_at) }}.</p>
+                    <p v-else-if="legacyUpdatedAt" class="mt-1 text-slate-600 dark:text-slate-300">Bu teklif daha önce {{ revisionDate(legacyUpdatedAt) }} tarihinde güncellenmiş. Önceki alan değişiklikleri için ayrıntılı kayıt tutulmamış.</p>
+                    <p v-else class="mt-1 text-slate-600 dark:text-slate-300">Bu teklif için önceki bir revizyon kaydı yok.</p>
+                    <ul v-if="revisionHistory.length" class="mt-2 max-h-40 space-y-2 overflow-y-auto">
+                        <li v-for="(entry, index) in revisionHistory" :key="index" class="border-t border-slate-200 pt-2 dark:border-slate-700">
+                            <span class="font-medium">{{ revisionDate(entry.changed_at) }} · {{ entry.changed_by || 'Kullanıcı' }}</span>
+                            <span class="block text-xs text-slate-500 dark:text-slate-400">Değişen alanlar: {{ Object.keys(entry.changes || {}).map(key => revisionFieldLabels[key] || key).join(', ') }}</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-600" @click="updateConfirmation = false">Geri dön</button>
+                    <button type="button" :disabled="!effectiveChangedFields.length || form.processing" class="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50" @click="updateConfirmation = false; saveOffer()">Güncellemeyi kaydet</button>
+                </div>
+            </section>
+        </div>
     </div>
 </template>
