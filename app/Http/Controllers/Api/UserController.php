@@ -395,7 +395,7 @@ class UserController extends Controller
 
         $request->validate([
             'name' => 'required|string|max:255',
-            'username' => 'nullable|string|max:50|unique:users,username|alpha_dash',
+            'username' => ['nullable', 'string', 'max:50', 'unique:users,username', 'regex:/^[a-zA-Z0-9._-]+$/'],
             'email' => 'nullable|email|max:255',
             'role' => 'required|in:admin,employee',
             'can_be_consultant' => 'sometimes|boolean',
