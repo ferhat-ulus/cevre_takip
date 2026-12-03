@@ -251,6 +251,9 @@ class OfferController extends Controller
     private function validated(Request $request, ?Offer $offer = null): array
     {
         $isAdmin = $request->user()->role === 'admin';
+        if ($request->filled('contact_phone')) {
+            $request->merge(['contact_phone' => $this->normalizeTurkishMobilePhone((string) $request->input('contact_phone'))]);
+        }
         $validated = $request->validate([
             'firm_id' => ['nullable', 'required_if:customer_type,existing', 'string', 'exists:firms,id'],
             'customer_type' => ['required', Rule::in(['existing', 'prospect'])],
@@ -258,7 +261,7 @@ class OfferController extends Controller
             'tax_office' => ['nullable', 'string', 'max:150'],
             'tax_number' => ['nullable', 'string', 'max:32'],
             'contact_name' => ['nullable', 'string', 'max:180'],
-            'contact_phone' => ['nullable', 'string', 'max:50'],
+            'contact_phone' => ['nullable', 'string', 'regex:/^05\d{2} \d{3} \d{2} \d{2}$/'],
             'contact_email' => ['nullable', 'email', 'max:255'],
             'address' => ['nullable', 'string', 'max:2000'],
             'tags' => ['required', 'array', 'min:1'],
@@ -278,7 +281,7 @@ class OfferController extends Controller
             'cdhs_license_topic_keys' => ['nullable', 'array'],
             'cdhs_license_topic_keys.*' => ['string', 'distinct', Rule::in(collect(config('environment_permit_catalog.licenses'))->pluck('key')->all())],
             'sync_firm_name' => ['nullable', 'boolean'],
-        ]);
+        ], ['contact_phone.regex' => 'Cep telefonu 0535 111 12 34 biçiminde olmalıdır. +90 ile başlayan numaraları da yapıştırabilirsiniz.']);
 
         $validated['preparer_id'] = $isAdmin
             ? (int) $validated['preparer_id']
@@ -459,6 +462,24 @@ class OfferController extends Controller
                 ? 'none'
                 : ($followUpDate < $todayDate ? 'overdue' : ($followUpDate === $todayDate ? 'today' : 'upcoming')),
         ];
+    }
+
+    private function normalizeTurkishMobilePhone(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+        if (str_starts_with($digits, '0090') && strlen($digits) === 14) {
+            $digits = '0' . substr($digits, 4);
+        } elseif (str_starts_with($digits, '90') && strlen($digits) === 12) {
+            $digits = '0' . substr($digits, 2);
+        } elseif (str_starts_with($digits, '5') && strlen($digits) === 10) {
+            $digits = '0' . $digits;
+        }
+
+        if (preg_match('/^05\d{9}$/', $digits) !== 1) {
+            return $phone;
+        }
+
+        return substr($digits, 0, 4) . ' ' . substr($digits, 4, 3) . ' ' . substr($digits, 7, 2) . ' ' . substr($digits, 9, 2);
     }
 
     private function sourceOptions(): array

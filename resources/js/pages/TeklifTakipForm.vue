@@ -16,6 +16,30 @@ const form = useForm(props.offer ? { ...props.offer } : {
     sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', note: '', sync_firm_name: false,
     cdhs_pricing_snapshot: null, cdhs_permit_scope: 'other', cdhs_permit_topic_keys: [], cdhs_license_topic_keys: [],
 });
+function formatTurkishMobilePhone(value) {
+    let digits = String(value ?? '').replace(/\D/g, '');
+    if (digits.startsWith('0090') && digits.length === 14) digits = `0${digits.slice(4)}`;
+    else if (digits.startsWith('90') && digits.length === 12) digits = `0${digits.slice(2)}`;
+    else if (digits.startsWith('5') && digits.length === 10) digits = `0${digits}`;
+    digits = digits.slice(0, 11);
+    if (!digits) return '';
+    return [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7, 9), digits.slice(9, 11)].filter(Boolean).join(' ');
+}
+if (form.contact_phone) form.contact_phone = formatTurkishMobilePhone(form.contact_phone);
+function formatPhoneInput(event) {
+    const input = event.target;
+    const digitsBeforeCursor = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
+    const formatted = formatTurkishMobilePhone(input.value);
+    form.contact_phone = formatted;
+    input.value = formatted;
+    let cursor = 0;
+    let digitsSeen = 0;
+    while (cursor < formatted.length && digitsSeen < digitsBeforeCursor) {
+        if (/\d/.test(formatted[cursor])) digitsSeen++;
+        cursor++;
+    }
+    input.setSelectionRange(cursor, cursor);
+}
 const followUpTouched = ref(false);
 const priceRevealed = ref(!isEditing.value);
 const firmQuery = ref('');
@@ -145,7 +169,7 @@ const chooseFirm = () => {
     form.tax_office = firm.tax_office || '';
     form.tax_number = firm.tax_number || '';
     form.contact_name = firm.contact_name || '';
-    form.contact_phone = firm.contact_phone || '';
+    form.contact_phone = formatTurkishMobilePhone(firm.contact_phone || '');
     form.contact_email = firm.contact_email || '';
     form.address = firm.address || '';
     form.cdhs_permit_scope = firm.permit_scope || 'other';
@@ -223,7 +247,7 @@ const useCdhsMinimum = () => {
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Vergi dairesi<input v-model="form.tax_office" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Vergi numarası<input v-model="form.tax_number" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İletişim kişisi<input v-model="form.contact_name" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
-                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Telefon<input v-model="form.contact_phone" type="tel" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Cep telefonu<input v-model="form.contact_phone" type="tel" inputmode="tel" maxlength="14" autocomplete="tel-national" placeholder="0535 111 12 34" title="05xx xxx xx xx biçiminde girin; +90 ile yapıştırılan numaralar otomatik düzenlenir." @input="formatPhoneInput" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><span class="mt-1 block text-[11px] font-normal text-slate-500">Örnek: 0535 111 12 34 · +90 ile yapıştırılan numara otomatik düzenlenir.</span><span v-if="form.errors.contact_phone" class="mt-1 block text-xs font-normal text-rose-600">{{ form.errors.contact_phone }}</span></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">E-posta<input v-model="form.contact_email" type="email" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Adres<textarea v-model="form.address" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea></label>
                 </div>
