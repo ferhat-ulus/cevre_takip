@@ -260,10 +260,44 @@ const facilityGroups = computed(() => Object.fromEntries(Object.keys(facilityTyp
             group.ids.add(record.id);
         }
     }
-    return [type, [...groups.values()].map(group => {
+    const suggestions = [...groups.values()].map(group => {
         const labels = [group.name, ...group.aliases].map(displayFacilityName).filter(Boolean);
         return { ...group, label: labels.sort((a, b) => b.length - a.length)[0] || group.name };
-    }).sort((a, b) => a.label.localeCompare(b.label, 'tr'))];
+    });
+    const identityEvidence = (group) => {
+        const records = [...group.ids].map(id => facilityRows.value.get(id)).filter(Boolean);
+        const ckns = new Set(records.flatMap(record => facilityIdentity(record[type + '_name']).identifiers
+            .filter(([, kind]) => kind === 'ckn').map(([, , id]) => id)));
+        if (group.confirmed?.ckn) ckns.add(String(group.confirmed.ckn));
+        const vkns = new Set(records.filter(record => !record[type + '_vkn_suspect'])
+            .map(record => String(record[type + '_vkn'] ?? '').trim()).filter(Boolean));
+        if (group.confirmed?.vkn) vkns.add(String(group.confirmed.vkn).trim());
+        return { ckns, vkns };
+    };
+    const canMerge = (left, right) => {
+        const a = identityEvidence(left);
+        const b = identityEvidence(right);
+        const sharedCkn = [...a.ckns].some(value => b.ckns.has(value));
+        const sharedVkn = [...a.vkns].some(value => b.vkns.has(value));
+        if (a.ckns.size && b.ckns.size && !sharedCkn) return false;
+        if (a.vkns.size && b.vkns.size && !sharedVkn) return false;
+        return sharedCkn || sharedVkn;
+    };
+    const merged = [];
+    for (const suggestion of suggestions) {
+        const labelKey = searchKey(suggestion.label);
+        const match = merged.find(item => item.labelKey === labelKey && canMerge(item.group, suggestion));
+        if (!match) {
+            merged.push({ labelKey, group: suggestion });
+            continue;
+        }
+        const group = match.group;
+        group.confirmed = group.confirmed?.id === suggestion.confirmed?.id ? group.confirmed : null;
+        group.aliases = new Set([...group.aliases, ...suggestion.aliases]);
+        group.ids = new Set([...group.ids, ...suggestion.ids]);
+        group.key = 'merged:' + labelKey;
+    }
+    return [type, merged.map(({ group }) => group).sort((a, b) => a.label.localeCompare(b.label, 'tr'))];
 })));
 function matchingFacilities(type, query) {
     const terms = searchKey(query).split(' ').filter(Boolean);
