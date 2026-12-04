@@ -46,7 +46,7 @@ class TmgdController extends Controller
             'isCoordinator' => $coordinator,
             'coordinatorAssigned' => AppModule::query()->where('key', 'tmgd')->whereHas('userAccesses', fn ($q) => $q->where('role', 'coordinator'))->exists(),
             'consultants' => $coordinator ? User::query()->where('role', 'employee')->where('active', true)
-                ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->where('role', AppModule::ROLE_ADVISOR))
+                ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
                 ->orderBy('name')->get(['id', 'name']) : [],
             'years' => range((int) now('Europe/Istanbul')->year - 1, (int) now('Europe/Istanbul')->year + 1),
             'selectedYear' => (int) $request->query('year', now('Europe/Istanbul')->year),
@@ -60,7 +60,7 @@ class TmgdController extends Controller
             'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
-        abort_unless($this->isTmgdAdvisor((int) $values['consultant_user_id']), 422, 'Seçilen kullanıcı TMGD danışmanı değil.');
+        abort_unless($this->isTmgdPersonnel((int) $values['consultant_user_id']), 422, 'Seçilen kullanıcı TMGD danışmanı veya koordinatörü değil.');
         $facility = TmgdFacility::create([...$values, 'created_by' => $request->user()->id]);
         return response()->json(['ok' => true, 'id' => $facility->id]);
     }
@@ -72,7 +72,7 @@ class TmgdController extends Controller
             'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
-        abort_unless($this->isTmgdAdvisor((int) $values['consultant_user_id']), 422, 'Seçilen kullanıcı TMGD danışmanı değil.');
+        abort_unless($this->isTmgdPersonnel((int) $values['consultant_user_id']), 422, 'Seçilen kullanıcı TMGD danışmanı veya koordinatörü değil.');
         $facility->update($values);
         return response()->json(['ok' => true]);
     }
@@ -111,7 +111,7 @@ class TmgdController extends Controller
             'obligations' => $obligations, 'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
             'selectedYear' => $year, 'years' => range((int) now('Europe/Istanbul')->year - 1, (int) now('Europe/Istanbul')->year + 1),
             'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
-                ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->where('role', AppModule::ROLE_ADVISOR))
+                ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
                 ->orderBy('name')->get(['id', 'name']) : [],
         ]);
     }
@@ -255,9 +255,9 @@ class TmgdController extends Controller
         return $user->moduleAccesses()->whereHas('module', fn ($q) => $q->where('key', 'tmgd'))->where('role', 'coordinator')->exists();
     }
 
-    private function isTmgdAdvisor(int $userId): bool
+    private function isTmgdPersonnel(int $userId): bool
     {
         return User::query()->where('id', $userId)->where('role', 'employee')->where('active', true)
-            ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->where('role', AppModule::ROLE_ADVISOR))->exists();
+            ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))->exists();
     }
 }
