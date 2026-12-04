@@ -45,9 +45,13 @@ class TmgdController extends Controller
             'status' => $this->facilityStatus($facility), 'work_status' => $facility->status,
         ]);
         $currentYear = (int) now('Europe/Istanbul')->year;
-        $firstYear = (clone $base)->whereNotNull('started_at')->pluck('started_at')
-            ->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min() ?? $currentYear;
-        $firstYear = min($firstYear, $currentYear);
+        $firstStartYear = (clone $base)->whereNotNull('started_at')->pluck('started_at')
+            ->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min();
+        $firstEntryYear = DB::table('tmgd_obligation_entries')
+            ->whereIn('facility_id', (clone $base)->select('id'))
+            ->where('obligation_key', 'annual_report')->whereRaw("period_key REGEXP '^[0-9]{4}$'")
+            ->min(DB::raw('CAST(period_key AS UNSIGNED)'));
+        $firstYear = min(array_filter([(int) ($firstStartYear ?: 0), (int) ($firstEntryYear ?: 0), $currentYear]));
         $years = range($firstYear, $currentYear);
         $selectedYear = (int) $request->query('year', $currentYear);
         if (!in_array($selectedYear, $years, true)) $selectedYear = $currentYear;
@@ -139,7 +143,7 @@ class TmgdController extends Controller
     {
         $this->authorizeFacility($request->user(), $facility);
         $currentYear = (int) now('Europe/Istanbul')->year;
-        $firstYear = $facility->started_at ? (int) $facility->started_at->format('Y') : $currentYear;
+        $firstYear = $this->firstAnnualYearForFacility($facility, $currentYear);
         $years = $firstYear <= $currentYear ? range($firstYear, $currentYear) : [$currentYear];
         $year = (int) $request->query('year', $currentYear);
         abort_unless(in_array($year, $years, true), 404);
@@ -158,7 +162,7 @@ class TmgdController extends Controller
             $state = $entry?->state;
             $status = 'missing';
             if ($item['type'] === 'suitability') $status = $state ?: 'missing';
-            elseif ($item['type'] === 'annual') $status = $state === 'done' ? 'done' : ($today->gt($dueDate) ? 'overdue' : ($dueDate->diffInDays($today) <= 30 ? 'critical' : ($dueDate->diffInDays($today) <= 60 ? 'soon' : 'pending')));
+            elseif ($item['type'] === 'annual') $status = $state === 'done' ? 'done' : ($state === null ? 'missing' : ($today->gt($dueDate) ? 'overdue' : ($dueDate->diffInDays($today) <= 30 ? 'critical' : ($dueDate->diffInDays($today) <= 60 ? 'soon' : 'pending'))));
             elseif ($dueDate) {
                 $status = $dueDate->lt($today) ? 'overdue' : ($dueDate->diffInDays($today) <= 30 ? 'critical' : ($dueDate->diffInDays($today) <= 60 ? 'soon' : 'ok'));
             }
@@ -185,7 +189,7 @@ class TmgdController extends Controller
         $this->authorizeFacility($request->user(), $facility, true);
         $values = $request->validate(['year' => ['required', 'integer', 'between:1900,2100'], 'entries' => ['required', 'array']]);
         $currentYear = (int) now('Europe/Istanbul')->year;
-        $firstYear = $facility->started_at ? (int) $facility->started_at->format('Y') : $currentYear;
+        $firstYear = $this->firstAnnualYearForFacility($facility, $currentYear);
         abort_unless($values['year'] >= $firstYear && $values['year'] <= $currentYear, 422, 'Yıllık kayıt çalışma başlangıç tarihi ile bugün arasından seçilmelidir.');
         $definitions = collect(self::OBLIGATIONS)->keyBy('key');
         DB::transaction(function () use ($values, $facility, $request, $definitions) {
@@ -200,13 +204,9 @@ class TmgdController extends Controller
                     'note' => ['nullable', 'string', 'max:500'],
                 ];
                 $clean = validator($data, $rules)->validate();
-                if ($definition['type'] === 'suitability' && !empty($clean['state']) && !in_array($clean['state'], ['suitable', 'unsuitable'], true)) {
+                if (in_array($definition['type'], ['suitability', 'date', 'training'], true) && !empty($clean['state']) && !in_array($clean['state'], ['suitable', 'unsuitable'], true)) {
                     throw ValidationException::withMessages(["entries.$key.state" => 'Bu başlık için Uygun veya Uygun değil seçin.']);
                 }
-                if ($definition['type'] === 'annual' && ($clean['state'] ?? null) === 'done' && (empty($clean['record_date']) || empty($clean['approved_at']))) {
-                    throw ValidationException::withMessages(["entries.$key.approved_at" => 'Tamamlandı olarak işaretlemek için bildirim ve onay tarihlerini girin.']);
-                }
-                if (in_array($definition['type'], ['date', 'training'], true)) $clean['state'] = null;
                 TmgdObligationEntry::updateOrCreate(
                     ['facility_id' => $facility->id, 'obligation_key' => $key, 'period_key' => $period],
                     ['state' => $clean['state'] ?? null, 'record_date' => $clean['record_date'] ?? null,
@@ -289,8 +289,12 @@ class TmgdController extends Controller
         $year = (int) $request->query('year', now('Europe/Istanbul')->year);
         $facilities = $this->visibleFacilities($user, $this->isCoordinator($user))->with(['consultant:id,name', 'entries', 'visits.advisor:id,name'])->orderBy('name')->get();
         $currentYear = (int) now('Europe/Istanbul')->year;
-        $firstYear = $facilities->pluck('started_at')->filter()->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min() ?? $currentYear;
-        abort_unless($year >= min($firstYear, $currentYear) && $year <= $currentYear, 404);
+        $firstStartYear = $facilities->pluck('started_at')->filter()->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min();
+        $firstEntryYear = DB::table('tmgd_obligation_entries')->whereIn('facility_id', $facilities->pluck('id'))
+            ->where('obligation_key', 'annual_report')->whereRaw("period_key REGEXP '^[0-9]{4}$'")
+            ->min(DB::raw('CAST(period_key AS UNSIGNED)'));
+        $firstYear = min(array_filter([(int) ($firstStartYear ?: 0), (int) ($firstEntryYear ?: 0), $currentYear]));
+        abort_unless($year >= $firstYear && $year <= $currentYear, 404);
         $payload = $facilities->map(fn (TmgdFacility $facility) => [
             'name' => $facility->name, 'address' => $facility->address, 'consultant' => $facility->consultant?->name,
             'contract_date' => $facility->contract_date?->format('d.m.Y'), 'started_at' => $facility->started_at?->format('d.m.Y'),
@@ -317,7 +321,7 @@ class TmgdController extends Controller
             $items[] = ['label' => $definition['label'], 'state' => $preEngagementYear ? 'Çalışma başlangıç yılından önce'
                 : ($definition['type'] === 'suitability'
                 ? match ($entry?->state) { 'suitable' => 'Uygun', 'unsuitable' => 'Uygun değil', default => 'İşaretlenmedi' }
-                : ($definition['type'] === 'annual' ? (($entry?->state === 'done') ? 'Tamamlandı ve onaylandı' : 'Tamamlanmadı') : ($entry?->record_date ? 'Tarih girildi' : 'Bilgi girilmedi'))),
+                : ($definition['type'] === 'annual' ? match ($entry?->state) { 'done' => 'Tamamlandı ve onaylandı', 'pending' => 'Tamamlanmadı', default => 'Bilgi girilmedi' } : ($entry?->record_date ? 'Tarih girildi' : 'Bilgi girilmedi'))),
                 'date' => $preEngagementYear ? '—' : ($definition['type'] === 'annual' && $entry?->state === 'done'
                     ? 'Bildirim: '.($entry->record_date?->format('d.m.Y') ?? '—').' · Onay: '.($entry->approved_at?->format('d.m.Y') ?? '—')
                     : ($due?->format('d.m.Y') ?? '—')),
@@ -354,6 +358,17 @@ class TmgdController extends Controller
         $query = TmgdFacility::query()->with('entries');
         if (!$coordinator) $query->where('consultant_user_id', $user->id);
         return $query;
+    }
+
+    private function firstAnnualYearForFacility(TmgdFacility $facility, int $currentYear): int
+    {
+        if ($facility->started_at) return (int) $facility->started_at->format('Y');
+
+        $firstEntryYear = DB::table('tmgd_obligation_entries')->where('facility_id', $facility->id)
+            ->where('obligation_key', 'annual_report')->whereRaw("period_key REGEXP '^[0-9]{4}$'")
+            ->min(DB::raw('CAST(period_key AS UNSIGNED)'));
+
+        return min((int) ($firstEntryYear ?: $currentYear), $currentYear);
     }
 
     private function authorizeFacility(User $user, TmgdFacility $facility, bool $write = false): void
