@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppModule;
+use App\Models\ActivityLog;
 use App\Models\TmgdFacility;
 use App\Models\TmgdObligationEntry;
 use App\Models\TmgdVisit;
@@ -32,24 +33,43 @@ class TmgdController extends Controller
     {
         $user = $request->user();
         $coordinator = $this->isCoordinator($user);
-        $query = $this->visibleFacilities($user, $coordinator)->with('consultant:id,name')->withCount([
+        $status = $request->query('status') === 'archived' ? 'archived' : 'active';
+        $base = $this->visibleFacilities($user, $coordinator);
+        $query = (clone $base)->where('status', $status)->with('consultant:id,name')->withCount([
             'visits as pending_visit_count' => fn ($q) => $q->where('confirmation_status', 'pending'),
         ])->orderBy('name');
         $facilities = $query->get()->map(fn (TmgdFacility $facility) => [
-            'id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
+            'id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address, 'consultant_user_id' => $facility->consultant_user_id,
+            'started_at' => $facility->started_at?->format('Y-m-d'),
             'consultant' => $facility->consultant?->name, 'pending_visit_count' => $facility->pending_visit_count,
-            'status' => $this->facilityStatus($facility),
+            'status' => $this->facilityStatus($facility), 'work_status' => $facility->status,
         ]);
+        $currentYear = (int) now('Europe/Istanbul')->year;
+        $firstYear = (clone $base)->whereNotNull('started_at')->pluck('started_at')
+            ->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min() ?? $currentYear;
+        $firstYear = min($firstYear, $currentYear);
+        $years = range($firstYear, $currentYear);
+        $selectedYear = (int) $request->query('year', $currentYear);
+        if (!in_array($selectedYear, $years, true)) $selectedYear = $currentYear;
 
         return Inertia::render('TmgdTakip', [
             'facilities' => $facilities,
+            'selectedStatus' => $status,
+            'activeCount' => (clone $base)->where('status', 'active')->count(),
+            'archivedCount' => (clone $base)->where('status', 'archived')->count(),
             'isCoordinator' => $coordinator,
             'coordinatorAssigned' => AppModule::query()->where('key', 'tmgd')->whereHas('userAccesses', fn ($q) => $q->where('role', 'coordinator'))->exists(),
             'consultants' => $coordinator ? User::query()->where('role', 'employee')->where('active', true)
                 ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
                 ->orderBy('name')->get(['id', 'name']) : [],
-            'years' => range((int) now('Europe/Istanbul')->year - 1, (int) now('Europe/Istanbul')->year + 1),
-            'selectedYear' => (int) $request->query('year', now('Europe/Istanbul')->year),
+            'handoverSources' => $coordinator ? User::query()->where('role', 'employee')->where(function ($q) use ($base) {
+                    $q->whereIn('id', (clone $base)->whereNotNull('consultant_user_id')->select('consultant_user_id'))
+                        ->orWhereHas('moduleAccesses', fn ($access) => $access->whereHas('module', fn ($m) => $m->where('key', 'tmgd')));
+                })->orderBy('name')->get(['id', 'name', 'active']) : [],
+            'handoverHistory' => $coordinator ? ActivityLog::query()->with('user:id,name')->where('action', 'tmgd_consultant_handover')
+                ->latest()->limit(10)->get()->map(fn (ActivityLog $log) => ['id' => $log->id, 'actor' => $log->user?->name ?? 'Sistem', 'description' => $log->description, 'created_at' => $log->created_at?->toIso8601String()])->values() : [],
+            'years' => $years,
+            'selectedYear' => $selectedYear,
         ]);
     }
 
@@ -59,9 +79,10 @@ class TmgdController extends Controller
         $values = $request->validate([
             'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
+            'contract_date' => ['nullable', 'date_format:Y-m-d'], 'started_at' => ['nullable', 'date_format:Y-m-d'],
         ]);
         abort_unless($this->isTmgdPersonnel((int) $values['consultant_user_id']), 422, 'Seçilen kullanıcı TMGD danışmanı veya koordinatörü değil.');
-        $facility = TmgdFacility::create([...$values, 'created_by' => $request->user()->id]);
+        $facility = TmgdFacility::create([...$values, 'created_by' => $request->user()->id, 'status' => 'active']);
         return response()->json(['ok' => true, 'id' => $facility->id]);
     }
 
@@ -71,16 +92,57 @@ class TmgdController extends Controller
         $values = $request->validate([
             'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
+            'consultant_change_reason' => ['nullable', 'string', 'max:500'],
         ]);
         abort_unless($this->isTmgdPersonnel((int) $values['consultant_user_id']), 422, 'Seçilen kullanıcı TMGD danışmanı veya koordinatörü değil.');
+        $oldConsultant = $facility->consultant;
+        $newConsultantId = (int) $values['consultant_user_id'];
+        if ($newConsultantId !== (int) $facility->consultant_user_id && blank($values['consultant_change_reason'] ?? null)) {
+            throw ValidationException::withMessages(['consultant_change_reason' => 'Danışman değişikliği için devir gerekçesi yazılmalıdır.']);
+        }
+        $reason = trim((string) ($values['consultant_change_reason'] ?? ''));
+        unset($values['consultant_change_reason']);
         $facility->update($values);
+        if ($newConsultantId !== (int) ($oldConsultant?->id ?? 0)) {
+            $newConsultant = User::find($newConsultantId);
+            ActivityLog::create([
+                'user_id' => $request->user()->id, 'action' => 'tmgd_consultant_handover',
+                'description' => "TMGD danışman devri: {$facility->name}, '".($oldConsultant?->name ?? 'Atanmamış')."' danışmanından '".($newConsultant?->name ?? 'Atanmamış')."' kişisine aktarıldı. Gerekçe: {$reason}",
+                'ip_address' => $request->ip(),
+            ]);
+        }
         return response()->json(['ok' => true]);
+    }
+
+    public function updateEngagement(Request $request, TmgdFacility $facility)
+    {
+        abort_unless($this->isCoordinator($request->user()), 403);
+        $values = $request->validate([
+            'contract_date' => ['nullable', 'date_format:Y-m-d'],
+            'started_at' => ['nullable', 'date_format:Y-m-d'],
+            'ended_at' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        if (!empty($values['started_at']) && !empty($values['ended_at']) && $values['ended_at'] < $values['started_at']) {
+            throw ValidationException::withMessages(['ended_at' => 'Çalışma bitiş tarihi başlangıç tarihinden önce olamaz.']);
+        }
+        $oldStatus = $facility->status;
+        $facility->update([...$values, 'status' => !empty($values['ended_at']) ? 'archived' : 'active']);
+        ActivityLog::create([
+            'user_id' => $request->user()->id, 'action' => 'tmgd_engagement_updated',
+            'description' => "TMGD tesisi çalışma dönemi güncellendi: {$facility->name}. Sözleşme: ".($values['contract_date'] ?? 'belirtilmedi').'; Başlangıç: '.($values['started_at'] ?? 'belirtilmedi').'; Bitiş: '.($values['ended_at'] ?? 'devam ediyor').($oldStatus !== $facility->status ? '; durum: '.($facility->status === 'archived' ? 'arşivlendi' : 'aktif') : ''),
+            'ip_address' => $request->ip(),
+        ]);
+        return response()->json(['ok' => true, 'status' => $facility->status]);
     }
 
     public function show(Request $request, TmgdFacility $facility)
     {
         $this->authorizeFacility($request->user(), $facility);
-        $year = (int) $request->query('year', now('Europe/Istanbul')->year);
+        $currentYear = (int) now('Europe/Istanbul')->year;
+        $firstYear = $facility->started_at ? (int) $facility->started_at->format('Y') : $currentYear;
+        $years = $firstYear <= $currentYear ? range($firstYear, $currentYear) : [$currentYear];
+        $year = (int) $request->query('year', $currentYear);
+        abort_unless(in_array($year, $years, true), 404);
         $entries = $facility->entries()->whereIn('period_key', ['current', (string) $year])->get()
             ->keyBy(fn ($entry) => $entry->obligation_key.':'.$entry->period_key);
         $today = CarbonImmutable::today('Europe/Istanbul');
@@ -100,16 +162,18 @@ class TmgdController extends Controller
             elseif ($dueDate) {
                 $status = $dueDate->lt($today) ? 'overdue' : ($dueDate->diffInDays($today) <= 30 ? 'critical' : ($dueDate->diffInDays($today) <= 60 ? 'soon' : 'ok'));
             }
-            return [...$item, 'state' => $state, 'record_date' => $entry?->record_date?->format('Y-m-d'), 'note' => $entry?->note,
+            return [...$item, 'state' => $state, 'record_date' => $entry?->record_date?->format('Y-m-d'), 'approved_at' => $entry?->approved_at?->format('Y-m-d'), 'note' => $entry?->note,
                 'due_date' => $dueDate?->format('Y-m-d'), 'status' => $status];
         })->values();
 
         $visits = $facility->visits()->with('advisor:id,name')->orderByDesc('visited_at')->get()->map(fn (TmgdVisit $visit) => $this->serializeVisit($visit, $today));
         return Inertia::render('TmgdTesis', [
             'facility' => ['id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
-                'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id],
+                'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id,
+                'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
+                'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
             'obligations' => $obligations, 'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
-            'selectedYear' => $year, 'years' => range((int) now('Europe/Istanbul')->year - 1, (int) now('Europe/Istanbul')->year + 1),
+            'selectedYear' => $year, 'years' => $years,
             'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
                 ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
                 ->orderBy('name')->get(['id', 'name']) : [],
@@ -118,8 +182,11 @@ class TmgdController extends Controller
 
     public function saveObligations(Request $request, TmgdFacility $facility)
     {
-        $this->authorizeFacility($request->user(), $facility);
-        $values = $request->validate(['year' => ['required', 'integer', 'between:2020,2100'], 'entries' => ['required', 'array']]);
+        $this->authorizeFacility($request->user(), $facility, true);
+        $values = $request->validate(['year' => ['required', 'integer', 'between:1900,2100'], 'entries' => ['required', 'array']]);
+        $currentYear = (int) now('Europe/Istanbul')->year;
+        $firstYear = $facility->started_at ? (int) $facility->started_at->format('Y') : $currentYear;
+        abort_unless($values['year'] >= $firstYear && $values['year'] <= $currentYear, 422, 'Yıllık kayıt çalışma başlangıç tarihi ile bugün arasından seçilmelidir.');
         $definitions = collect(self::OBLIGATIONS)->keyBy('key');
         DB::transaction(function () use ($values, $facility, $request, $definitions) {
             foreach ($values['entries'] as $key => $data) {
@@ -129,19 +196,22 @@ class TmgdController extends Controller
                 $rules = [
                     'state' => ['nullable', 'in:suitable,unsuitable,done,pending'],
                     'record_date' => ['nullable', 'date'],
+                    'approved_at' => ['nullable', 'date'],
                     'note' => ['nullable', 'string', 'max:500'],
                 ];
                 $clean = validator($data, $rules)->validate();
                 if ($definition['type'] === 'suitability' && !empty($clean['state']) && !in_array($clean['state'], ['suitable', 'unsuitable'], true)) {
                     throw ValidationException::withMessages(["entries.$key.state" => 'Bu başlık için Uygun veya Uygun değil seçin.']);
                 }
-                if ($definition['type'] === 'annual' && ($clean['state'] ?? null) === 'done' && empty($clean['record_date'])) {
-                    throw ValidationException::withMessages(["entries.$key.record_date" => 'Tamamlandı olarak işaretlemek için bildirim tarihini girin.']);
+                if ($definition['type'] === 'annual' && ($clean['state'] ?? null) === 'done' && (empty($clean['record_date']) || empty($clean['approved_at']))) {
+                    throw ValidationException::withMessages(["entries.$key.approved_at" => 'Tamamlandı olarak işaretlemek için bildirim ve onay tarihlerini girin.']);
                 }
                 if (in_array($definition['type'], ['date', 'training'], true)) $clean['state'] = null;
                 TmgdObligationEntry::updateOrCreate(
                     ['facility_id' => $facility->id, 'obligation_key' => $key, 'period_key' => $period],
                     ['state' => $clean['state'] ?? null, 'record_date' => $clean['record_date'] ?? null,
+                        'approved_at' => $definition['type'] === 'annual' && ($clean['state'] ?? null) === 'done' ? ($clean['approved_at'] ?? null) : null,
+                        'approved_by' => $definition['type'] === 'annual' && ($clean['state'] ?? null) === 'done' && !empty($clean['approved_at']) ? $request->user()->id : null,
                         'note' => $clean['note'] ?? null, 'updated_by' => $request->user()->id]
                 );
             }
@@ -149,9 +219,42 @@ class TmgdController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function handover(Request $request)
+    {
+        abort_unless($this->isCoordinator($request->user()), 403);
+        $values = $request->validate([
+            'from_user_id' => ['required', 'integer', 'exists:users,id'],
+            'to_user_id' => ['nullable', 'integer', 'exists:users,id', 'different:from_user_id'],
+            'facility_ids' => ['required', 'array', 'min:1'], 'facility_ids.*' => ['integer', 'exists:tmgd_facilities,id'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+        $sourceIsTmgdUser = User::query()->where('id', $values['from_user_id'])->where('role', 'employee')->exists();
+        abort_unless($sourceIsTmgdUser, 422, 'Mevcut danışman TMGD kullanıcısı değil.');
+        if ($values['to_user_id']) abort_unless($this->isTmgdPersonnel((int) $values['to_user_id']), 422, 'Yeni danışman TMGD kullanıcısı değil.');
+        $facilities = TmgdFacility::query()->whereIn('id', $values['facility_ids'])
+            ->where('consultant_user_id', $values['from_user_id'])->where('status', 'active')->get();
+        if ($facilities->count() !== count(array_unique($values['facility_ids']))) {
+            throw ValidationException::withMessages(['facility_ids' => 'Seçilen tesislerden bazıları mevcut danışmana atanmış aktif tesisler değil.']);
+        }
+        $from = User::findOrFail($values['from_user_id']);
+        $to = $values['to_user_id'] ? User::findOrFail($values['to_user_id']) : null;
+        $reason = trim($values['reason']);
+        DB::transaction(function () use ($facilities, $from, $to, $reason, $request) {
+            foreach ($facilities as $facility) {
+                $facility->update(['consultant_user_id' => $to?->id]);
+            }
+            ActivityLog::create([
+                'user_id' => $request->user()->id, 'action' => 'tmgd_consultant_handover',
+                'description' => "TMGD danışman devri: {$facilities->count()} tesis '{$from->name}' danışmanından '".($to?->name ?? 'Atanmamış')."' kişisine aktarıldı. Tesisler: ". $facilities->pluck('name')->implode(', ').". Gerekçe: {$reason}",
+                'ip_address' => $request->ip(),
+            ]);
+        });
+        return response()->json(['ok' => true, 'transferred' => $facilities->count()]);
+    }
+
     public function storeVisit(Request $request, TmgdFacility $facility)
     {
-        $this->authorizeFacility($request->user(), $facility);
+        $this->authorizeFacility($request->user(), $facility, true);
         $values = $request->validate(['visited_at' => ['required', 'date', 'before_or_equal:today'], 'visit_note' => ['nullable', 'string', 'max:1000']]);
         $visit = TmgdVisit::create([...$values, 'facility_id' => $facility->id,
             'advisor_user_id' => $request->user()->id, 'created_by' => $request->user()->id]);
@@ -160,7 +263,7 @@ class TmgdController extends Controller
 
     public function confirmVisit(Request $request, TmgdVisit $visit)
     {
-        $this->authorizeFacility($request->user(), $visit->facility);
+        $this->authorizeFacility($request->user(), $visit->facility, true);
         $values = $request->validate([
             'confirmation_status' => ['required', 'in:confirmed,not_confirmed,pending'],
             'confirming_contact' => ['nullable', 'string', 'max:255'], 'confirmation_note' => ['nullable', 'string', 'max:1000'],
@@ -185,9 +288,13 @@ class TmgdController extends Controller
         $user = $request->user();
         $year = (int) $request->query('year', now('Europe/Istanbul')->year);
         $facilities = $this->visibleFacilities($user, $this->isCoordinator($user))->with(['consultant:id,name', 'entries', 'visits.advisor:id,name'])->orderBy('name')->get();
+        $currentYear = (int) now('Europe/Istanbul')->year;
+        $firstYear = $facilities->pluck('started_at')->filter()->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min() ?? $currentYear;
+        abort_unless($year >= min($firstYear, $currentYear) && $year <= $currentYear, 404);
         $payload = $facilities->map(fn (TmgdFacility $facility) => [
             'name' => $facility->name, 'address' => $facility->address, 'consultant' => $facility->consultant?->name,
-            'obligations' => $this->reportObligations($facility, $year),
+            'contract_date' => $facility->contract_date?->format('d.m.Y'), 'started_at' => $facility->started_at?->format('d.m.Y'),
+            'ended_at' => $facility->ended_at?->format('d.m.Y'), 'obligations' => $this->reportObligations($facility, $year),
             'visits' => $facility->visits->sortByDesc('visited_at')->take(3)->map(fn ($visit) => $this->serializeVisit($visit, CarbonImmutable::today('Europe/Istanbul')))->values(),
         ]);
         return Pdf::loadView('reports.tmgd', ['facilities' => $payload, 'year' => $year, 'generatedAt' => now('Europe/Istanbul')])
@@ -200,16 +307,20 @@ class TmgdController extends Controller
         foreach (self::OBLIGATIONS as $definition) {
             $period = $definition['type'] === 'annual' ? (string) $year : 'current';
             $entry = $facility->entries->first(fn ($e) => $e->obligation_key === $definition['key'] && $e->period_key === $period);
+            $preEngagementYear = $definition['type'] === 'annual' && $facility->started_at && $year < (int) $facility->started_at->format('Y');
             $due = match ($definition['type']) {
                 'date' => $entry?->record_date,
                 'training' => $entry?->record_date?->copy()->addYears(2),
                 'annual' => CarbonImmutable::create($year, 4, 30, 0, 0, 0, 'Europe/Istanbul'),
                 default => null,
             };
-            $items[] = ['label' => $definition['label'], 'state' => $definition['type'] === 'suitability'
+            $items[] = ['label' => $definition['label'], 'state' => $preEngagementYear ? 'Çalışma başlangıç yılından önce'
+                : ($definition['type'] === 'suitability'
                 ? match ($entry?->state) { 'suitable' => 'Uygun', 'unsuitable' => 'Uygun değil', default => 'İşaretlenmedi' }
-                : ($definition['type'] === 'annual' ? (($entry?->state === 'done') ? 'Tamamlandı' : 'Tamamlanmadı') : ($entry?->record_date ? 'Tarih girildi' : 'Bilgi girilmedi')),
-                'date' => $definition['type'] === 'annual' && $entry?->state === 'done' ? $entry->record_date?->format('d.m.Y') : ($due?->format('d.m.Y') ?? '—'),
+                : ($definition['type'] === 'annual' ? (($entry?->state === 'done') ? 'Tamamlandı ve onaylandı' : 'Tamamlanmadı') : ($entry?->record_date ? 'Tarih girildi' : 'Bilgi girilmedi'))),
+                'date' => $preEngagementYear ? '—' : ($definition['type'] === 'annual' && $entry?->state === 'done'
+                    ? 'Bildirim: '.($entry->record_date?->format('d.m.Y') ?? '—').' · Onay: '.($entry->approved_at?->format('d.m.Y') ?? '—')
+                    : ($due?->format('d.m.Y') ?? '—')),
                 'note' => $entry?->note ?: '—'];
         }
         return $items;
@@ -217,6 +328,7 @@ class TmgdController extends Controller
 
     private function facilityStatus(TmgdFacility $facility): string
     {
+        if ($facility->status === 'archived') return 'Arşivde';
         $today = CarbonImmutable::today('Europe/Istanbul');
         foreach ($facility->entries as $entry) {
             if ($entry->obligation_key === 'tmfb' && $entry->record_date && $entry->record_date->lt($today)) return 'Süresi geçmiş yükümlülük var';
@@ -244,9 +356,11 @@ class TmgdController extends Controller
         return $query;
     }
 
-    private function authorizeFacility(User $user, TmgdFacility $facility): void
+    private function authorizeFacility(User $user, TmgdFacility $facility, bool $write = false): void
     {
-        abort_unless($this->isCoordinator($user) || (int) $facility->consultant_user_id === (int) $user->id, 403);
+        $coordinator = $this->isCoordinator($user);
+        abort_unless($coordinator || (int) $facility->consultant_user_id === (int) $user->id, 403);
+        abort_if($write && $facility->status === 'archived' && !$coordinator, 403, 'Arşivdeki TMGD tesislerini yalnızca koordinatör güncelleyebilir.');
     }
 
     private function isCoordinator(User $user): bool

@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TmgdFacility extends Model
 {
-    protected $fillable = ['name', 'address', 'consultant_user_id', 'created_by'];
+    protected $fillable = ['name', 'address', 'contract_date', 'started_at', 'ended_at', 'status', 'consultant_user_id', 'created_by'];
+
+    protected function casts(): array { return ['contract_date' => 'date', 'started_at' => 'date', 'ended_at' => 'date']; }
 
     public function consultant(): BelongsTo { return $this->belongsTo(User::class, 'consultant_user_id'); }
     public function entries(): HasMany { return $this->hasMany(TmgdObligationEntry::class, 'facility_id'); }

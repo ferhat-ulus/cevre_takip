@@ -25,6 +25,7 @@
         <h2>{{ $facility['name'] }}</h2>
         <div><strong>Danışman:</strong> {{ $facility['consultant'] ?: 'Atanmamış' }}</div>
         @if($facility['address']) <div><strong>Adres:</strong> {{ $facility['address'] }}</div> @endif
+        <div><strong>Sözleşme tarihi:</strong> {{ $facility['contract_date'] ?: '—' }} · <strong>Çalışma dönemi:</strong> {{ $facility['started_at'] ?: '—' }} – {{ $facility['ended_at'] ?: 'Devam ediyor' }}</div>
         <h2>Yükümlülükler</h2>
         <table><thead><tr><th class="label">Kontrol konusu</th><th>Durum / tarih</th><th>Not</th></tr></thead><tbody>
         @foreach($facility['obligations'] as $item)

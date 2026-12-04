@@ -40,11 +40,12 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 
 ### TMGD Takip
 
-- TMGD tesisleri, danışman ataması ve yükümlülük kayıtları Çevre Takip tesis verilerinden ayrı tutulur.
+- TMGD tesisleri, adres/unvan, sözleşme ve çalışma tarihleri, danışman ataması ve yükümlülük kayıtları Çevre Takip tesis verilerinden ayrı tutulur. Çalışma bitiş tarihi girildiğinde kayıt arşive geçer; aktif ve arşiv listeleri ayrıdır.
 - TMGD danışmanları yalnızca kendilerine atanmış tesisleri görür; koordinatör tüm TMGD tesislerini görür ve atamaları yönetir. Tek koordinatör, Kullanıcılar ve Erişimler ekranından seçilir; sistem yöneticileri tüm modüllerde yönetici erişimine sahiptir.
-- TMFB geçerlilik tarihi, iki yıllık eğitim yenileme periyodu ve 30 Nisan son tarihli yıllık faaliyet raporu izlenir. Tarihe 60 gün ve 30 gün kala uyarı durumu gösterilir.
+- TMFB geçerlilik tarihi, iki yıllık eğitim yenileme periyodu ve 30 Nisan son tarihli yıllık faaliyet raporu izlenir. Faaliyet raporunun e-Devlet bildirim ve onay tarihleri ayrı kaydedilir. Yıllık rapor dönemleri, tesisin çalışmaya başlama yılı ile içinde bulunulan yıl arasından seçilir. Tarihe 60 gün ve 30 gün kala uyarı durumu gösterilir.
 - Tehlikeli Madde Tespit Raporu, taşımacılık zinciri yükümlülükleri, Güvenlik Planı, İşletme Denetim Genelgesi evrakları ve e-Devlet raporları “Uygun / Uygun değil” olarak işaretlenebilir. Her konu için not tutulur.
 - Gerçekleşen ziyaret, gerçekleşme tarihinden sonra kaydedilir. İşletme yetkilisi onayı için 15 günlük süre izlenir; onay, onay veren yetkili adı ve gerekiyorsa açıklamayla kaydedilir. E-posta gönderilmez.
+- Koordinatör, seçilen TMGD tesislerini gerekçe yazarak başka bir danışmana devredebilir; devir işlem geçmişine kaydedilir. Sistem yöneticisi TMGD koordinatörüyle aynı yönetim yetkilerine sahiptir.
 - TMGD PDF raporunda her tesis kendi sayfasında yer alır; yükümlülükler, notlar ve son ziyaretler gösterilir.
 
 ## Güncel iş akışları
