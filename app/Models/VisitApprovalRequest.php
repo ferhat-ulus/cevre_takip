@@ -9,12 +9,12 @@ class VisitApprovalRequest extends Model
 {
     protected $fillable = [
         'firm_id', 'assigned_user_id', 'requested_by_user_id', 'visit_date', 'title', 'notes', 'status',
-        'reviewed_by_user_id', 'visit_id', 'request_type', 'request_reason', 'reviewed_at', 'decision_note',
+        'reviewed_by_user_id', 'visit_id', 'request_type', 'request_reason', 'reviewed_at', 'decision_note', 'requester_notified_at',
     ];
 
     protected function casts(): array
     {
-        return ['visit_date' => 'date', 'reviewed_at' => 'datetime'];
+        return ['visit_date' => 'date', 'reviewed_at' => 'datetime', 'requester_notified_at' => 'datetime'];
     }
 
     public function firm(): BelongsTo

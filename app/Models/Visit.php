@@ -9,6 +9,7 @@ class Visit extends Model
     protected $guarded = [];
 
     protected $casts = [
+        'completed_at' => 'datetime',
         'ministry_entered_at' => 'datetime',
         'ministry_transfer_snapshot' => 'array',
     ];
@@ -28,5 +29,10 @@ class Visit extends Model
     public function ministryEnteredBy()
     {
         return $this->belongsTo(User::class, 'ministry_entered_by_user_id');
+    }
+
+    public function completedBy()
+    {
+        return $this->belongsTo(User::class, 'completed_by_user_id');
     }
 }

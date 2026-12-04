@@ -11,6 +11,7 @@ const props = defineProps({
     consultants: { type: Array, default: () => [] },
     holidays: { type: Array, default: () => [] },
     approvalRequests: { type: Array, default: () => [] },
+    approvalNotices: { type: Array, default: () => [] },
     timezone: { type: String, default: 'Europe/Istanbul' },
     isAdmin: Boolean
 });
@@ -24,8 +25,10 @@ const calendarReady = ref(false);
 const calendarInitialDate = ref('');
 const calendarInitialView = ref('dayGridMonth');
 const isUpdatingTransfer = ref(false);
+const isUpdatingCompletion = ref(false);
 const confirmingTransferVisitId = ref(null);
 const approvalRequests = ref([...props.approvalRequests]);
+const approvalNotices = ref([...props.approvalNotices]);
 const reviewingApprovalId = ref(null);
 
 const showAddModal = ref(false);
@@ -35,7 +38,7 @@ const sameDayConflict = ref(false);
 const monthlyLimitConflict = ref(null);
 
 const showEventModal = ref(false);
-const selectedEvent = ref({ id: null, title: '', consultant: '', notes: '', ministryTransferStatus: 'untracked', deletionPending: false });
+const selectedEvent = ref({ id: null, title: '', consultant: '', notes: '', ministryTransferStatus: 'untracked', deletionPending: false, isCompleted: false, completedAt: null, completedBy: null });
 const isDeleting = ref(false);
 const showDeleteConfirm = ref(false); 
 const deleteReason = ref('');
@@ -254,6 +257,9 @@ const openVisitDetails = (event) => {
         ministryEnteredAt: extendedProps.ministry_entered_at || null,
         ministryEnteredBy: extendedProps.ministry_entered_by || null,
         deletionPending: Boolean(extendedProps.deletion_pending),
+        isCompleted: Boolean(extendedProps.is_completed),
+        completedAt: extendedProps.completed_at || null,
+        completedBy: extendedProps.completed_by || null,
     };
     showDeleteConfirm.value = false; 
     deleteReason.value = '';
@@ -293,6 +299,58 @@ const setMinistryTransfer = async (transferred, visitId = selectedEvent.value.id
         triggerToast('Sunucu hatası oluştu.', 'error');
     } finally {
         isUpdatingTransfer.value = false;
+    }
+};
+
+const setVisitCompleted = async (completed) => {
+    const visitId = selectedEvent.value.id;
+    if (!visitId || isUpdatingCompletion.value) return;
+    isUpdatingCompletion.value = true;
+    try {
+        const response = await fetch(`/api/visits/${visitId}/completion`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content'),
+            },
+            body: JSON.stringify({ completed }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            triggerToast(data.error || data.message || 'Ziyaret durumu kaydedilemedi.', 'error');
+            return;
+        }
+        selectedEvent.value.isCompleted = data.completed;
+        selectedEvent.value.completedAt = data.completed_at;
+        selectedEvent.value.completedBy = data.completed_by;
+        await fetchEvents();
+        triggerToast(completed ? 'Ziyaret tamamlandı olarak işaretlendi.' : 'Tamamlandı işareti kaldırıldı.', 'success');
+    } catch (err) {
+        triggerToast('Sunucu hatası oluştu.', 'error');
+    } finally {
+        isUpdatingCompletion.value = false;
+    }
+};
+
+const acknowledgeApprovalNotice = async (notice) => {
+    try {
+        const response = await fetch(`/api/visits/approvals/${notice.id}/notice-read`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content'),
+            },
+            body: JSON.stringify({}),
+        });
+        if (!response.ok) {
+            triggerToast('Bildirim kapatılamadı. Lütfen tekrar deneyin.', 'error');
+            return;
+        }
+        approvalNotices.value = approvalNotices.value.filter(item => item.id !== notice.id);
+    } catch (err) {
+        triggerToast('Sunucu hatası oluştu.', 'error');
     }
 };
 
@@ -526,6 +584,20 @@ onUnmounted(() => {
             </div>
         </div>
 
+        <section v-if="approvalNotices.length" class="space-y-2 rounded-xl border border-sky-300 bg-sky-50 p-4 text-sky-950 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-100">
+            <h2 class="font-bold">Silme talebi sonuçlandı</h2>
+            <article v-for="notice in approvalNotices" :key="notice.id" class="flex flex-col gap-3 rounded-lg border border-sky-200 bg-white/80 p-3 text-sm dark:border-sky-500/30 dark:bg-slate-900/30 sm:flex-row sm:items-center sm:justify-between">
+                <div class="space-y-1">
+                    <p class="font-semibold">
+                        {{ notice.status === 'approved' ? 'Silme talebiniz onaylandı; ziyaret kaydı kaldırıldı.' : notice.status === 'rejected' ? 'Silme talebiniz reddedildi; ziyaret kaydı takvimde kaldı.' : 'Silme talebi süresi dolduğu için uygulanamadı; ziyaret kaydı takvimde kaldı.' }}
+                    </p>
+                    <p class="text-xs">{{ visitDateLabel(notice.visit_date) }} · {{ facilityDisplayName(notice.firm_name) }} · Kararı veren: {{ notice.reviewed_by }}<template v-if="notice.reviewed_at"> · {{ transferDateLabel(notice.reviewed_at) }}</template></p>
+                    <p v-if="notice.decision_note" class="whitespace-pre-wrap text-xs">Karar notu: {{ notice.decision_note }}</p>
+                </div>
+                <button type="button" class="shrink-0 rounded-lg border border-sky-300 px-3 py-2 text-xs font-semibold hover:bg-sky-100 dark:border-sky-500/40 dark:hover:bg-sky-500/20" @click="acknowledgeApprovalNotice(notice)">Anladım</button>
+            </article>
+        </section>
+
         <section v-if="isAdmin && approvalRequests.length" class="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="font-bold">Takvim işlemleri için yönetici onayı bekliyor</h2>
@@ -600,6 +672,8 @@ onUnmounted(() => {
         <div class="bg-white dark:bg-[#1e293b] p-6 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
             <div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300" aria-label="Takvim açıklaması">
                 <template v-if="isAdmin">
+                    <span class="inline-block h-3 w-3 rounded-sm bg-emerald-700"></span>
+                    <span>Tamamlandı</span>
                     <span class="inline-block h-3 w-3 rounded-sm bg-amber-600"></span>
                     <span>Not eklenmiş</span>
                     <span class="ml-2 inline-block h-3 w-3 rounded-sm bg-indigo-600"></span>
@@ -612,6 +686,8 @@ onUnmounted(() => {
                     <span>Aktarıldı</span>
                 </template>
                 <template v-else>
+                    <span class="inline-block h-3 w-3 rounded-sm bg-emerald-700"></span>
+                    <span>Tamamlandı</span>
                     <span class="inline-block h-3 w-3 rounded-sm bg-amber-600"></span>
                     <span>Not eklenmiş ziyaret</span>
                 </template>
@@ -718,6 +794,25 @@ onUnmounted(() => {
                 </div>
 
                 <div class="space-y-4 mb-6">
+                    <div :class="[
+                        'rounded-lg border p-3',
+                        selectedEvent.isCompleted
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-100'
+                            : 'border-slate-300 bg-slate-50 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
+                    ]">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <p class="font-bold">{{ selectedEvent.isCompleted ? 'Tamamlandı' : 'Tamamlanmadı' }}</p>
+                                <p v-if="selectedEvent.isCompleted && selectedEvent.completedAt" class="mt-1 text-xs">{{ transferDateLabel(selectedEvent.completedAt) }} · {{ selectedEvent.completedBy || 'Kullanıcı bilgisi yok' }}</p>
+                            </div>
+                            <button type="button" :disabled="isUpdatingCompletion"
+                                    :class="['rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-50', selectedEvent.isCompleted ? 'bg-slate-600 hover:bg-slate-700' : 'bg-emerald-700 hover:bg-emerald-800']"
+                                    @click="setVisitCompleted(!selectedEvent.isCompleted)">
+                                {{ isUpdatingCompletion ? 'Kaydediliyor…' : selectedEvent.isCompleted ? 'Tamamlandı işaretini kaldır' : 'Tamamlandı olarak işaretle' }}
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-lg border border-slate-100 dark:border-slate-700">
                         <div class="mb-2">
                             <span class="text-xs text-slate-500 dark:text-slate-400">Tesis / Başlık:</span>

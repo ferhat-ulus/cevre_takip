@@ -19,6 +19,7 @@ const props = defineProps({
 const form = ref(JSON.parse(JSON.stringify(props.firm)));
 form.value.profile = form.value.profile || {};
 form.value.profile.izinBelgeTuru = form.value.profile.izinBelgeTuru || 'izin';
+form.value.profile.ekomvetPeriyot = form.value.profile.ekomvetPeriyot || '6_ay';
 form.value.profile.permitTopicKeys = form.value.profile.permitTopicKeys || [];
 form.value.profile.licenseTopicKeys = form.value.profile.licenseTopicKeys || [];
 const engagement = ref({
@@ -87,6 +88,8 @@ const selectedLicenseTopics = computed(() => (props.meta?.licenseTopics || []).f
 
 const getStatusColor = (state) => {
     if (state === 'missing') return 'text-red-700 dark:text-red-300 font-bold';
+    if (state === 'done') return 'text-emerald-600 dark:text-emerald-400';
+    if (state === 'not_done') return 'text-slate-500 dark:text-slate-400';
     if (state === 'overdue') return 'text-rose-600 dark:text-rose-400';
     if (state === 'crit') return 'text-orange-600 dark:text-orange-400';
     if (state === 'soon') return 'text-amber-600 dark:text-amber-400';
@@ -228,6 +231,7 @@ const saveConsultantAssignment = async () => {
 };
 
 const changeItemState = (key, state) => {
+    form.value.items[key] ||= { s: null, d: null, note: null };
     form.value.items[key].s = state;
     if (state !== 'secim') delete form.value.items[key].v;
     // Sadece 'Girilmedi' seçilirse tarihi sil. 'Kapsam Dışı' seçilirse tarihi koru.
@@ -469,8 +473,19 @@ const changeItemState = (key, state) => {
                                 </div>
                             </div>
                             <div v-else class="lg:col-span-8 flex flex-wrap gap-2 items-center">
-                                
-                                <select :value="form.items[obl.k]?.s || ''" @change="changeItemState(obl.k, $event.target.value)" :disabled="!canEdit" class="w-32 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-1.5 text-xs dark:text-white disabled:opacity-60">
+                                <label v-if="obl.k === 'ekomvet'" class="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">Takip periyodu
+                                    <select v-model="form.profile.ekomvetPeriyot" :disabled="!canEdit" class="rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60">
+                                        <option value="6_ay">6 ay</option>
+                                        <option value="1_yil">1 yıl</option>
+                                    </select>
+                                </label>
+
+                                <select v-if="obl.k === 'kirlenmisSaha'" :value="form.items[obl.k]?.s || ''" @change="changeItemState(obl.k, $event.target.value)" :disabled="!canEdit" class="w-36 rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-800 dark:text-white disabled:opacity-60" aria-label="Kirlenmiş sahalar bildirimi durumu">
+                                    <option value="">Durum seçilmedi</option>
+                                    <option value="done">Yapıldı</option>
+                                    <option value="not_done">Yapılmadı</option>
+                                </select>
+                                <select v-else :value="form.items[obl.k]?.s || ''" @change="changeItemState(obl.k, $event.target.value)" :disabled="!canEdit" class="w-32 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 p-1.5 text-xs dark:text-white disabled:opacity-60">
                                     <option value="">Girilmedi</option>
                                     <option value="tarih">Tarih</option>
                                     <option value="muaf">Kapsam Dışı</option>
@@ -478,7 +493,7 @@ const changeItemState = (key, state) => {
                                 </select>
 
                                 <!-- DÜZELTME: Kütle Denge dahil her şey için artık her zaman tam tarih (type="date") kullanılacak -->
-                                <input v-if="form.items[obl.k]?.s === 'tarih' || form.items[obl.k]?.s === 'muaf'" 
+                                <input v-if="obl.k !== 'kirlenmisSaha' && (form.items[obl.k]?.s === 'tarih' || form.items[obl.k]?.s === 'muaf')"
                                        type="date" 
                                        v-model="form.items[obl.k].d" 
                                        :disabled="!canEdit" 

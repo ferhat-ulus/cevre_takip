@@ -129,6 +129,7 @@ class FirmController extends Controller
         }
         $firmData['profile']['atiksuKurum'] = $firmData['profile']['atiksuKurum'] ?? '';
         $firmData['profile']['izinKonusu'] = $firmData['profile']['izinKonusu'] ?? '';
+        $firmData['profile']['ekomvetPeriyot'] = $firmData['profile']['ekomvetPeriyot'] ?? '6_ay';
         $firmData['profile']['izinBelgeTuru'] = $firmData['profile']['izinBelgeTuru'] ?? 'izin';
         $firmData['profile']['gfbTarihi'] = $firmData['profile']['gfbTarihi'] ?? null;
         $firmData['profile']['permitTopicKeys'] = $firmData['profile']['permitTopicKeys'] ?? [];
@@ -237,6 +238,7 @@ class FirmController extends Controller
             'sector' => ['nullable', 'string', 'max:255'],
             'note' => ['nullable', 'string', 'max:5000'],
             'profile' => ['nullable', 'array'],
+            'profile.ekomvetPeriyot' => ['sometimes', 'in:6_ay,1_yil'],
             'profile.izinBelgeTuru' => ['sometimes', 'in:izin,gfb'],
             'profile.gfbTarihi' => ['nullable', 'date'],
             'profile.permitTopicKeys' => ['sometimes', 'array', 'max:20'],

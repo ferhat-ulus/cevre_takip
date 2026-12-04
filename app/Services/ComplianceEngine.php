@@ -39,7 +39,8 @@ class ComplianceEngine
 
         // --- BİLDİRİM VE SİSTEMLER ---
         ['k' => 'bekra', 'n' => 'BEKRA', 's' => 'BEKRA', 'g' => 'Bildirim ve sistemler', 'kind' => 'periodic', 'p' => 365, 'red' => 30, 'amber' => 60],
-        ['k' => 'ekomvet', 'n' => 'EKOMVET', 's' => 'EKOMVET', 'g' => 'Bildirim ve sistemler', 'kind' => 'periodic', 'p' => 180, 'red' => 60, 'amber' => 90, 'dlabel' => 'Son test/kayıt tarihi', 'help' => 'Excel\'de periyot 180 gün, uyarı 60 gün.'],
+        ['k' => 'ekomvet', 'n' => 'EKOMVET', 's' => 'EKOMVET', 'g' => 'Bildirim ve sistemler', 'kind' => 'periodic', 'p' => 180, 'red' => 60, 'amber' => 90, 'dlabel' => 'Son test/kayıt tarihi', 'help' => 'Tesis için 6 ay veya 1 yıl takip periyodu seçilebilir.'],
+        ['k' => 'kirlenmisSaha', 'n' => 'Kirlenmiş Sahalar Bildirimi', 's' => 'Kirlenmiş saha bildirimi', 'g' => 'Bildirim ve sistemler', 'kind' => 'once', 'p' => null, 'red' => null, 'amber' => null, 'help' => 'Yapıldı/yapılmadı bilgisi tutulur; periyodik hatırlatma oluşturulmaz.'],
         ['k' => 'kstk', 'n' => 'KSTK', 's' => 'KSTK', 'g' => 'Bildirim ve sistemler', 'kind' => 'annual_fixed', 'fm' => 4, 'fd' => 30, 'p' => null, 'red' => null, 'amber' => null, 'dlabel' => 'Son beyan tarihi', 'help' => 'Her yıl 30 Nisan\'a kadar beyan edilir.'],
         ['k' => 'gekap', 'n' => 'GEKAP Beyanı', 's' => 'GEKAP', 'g' => 'Bildirim ve sistemler', 'kind' => 'periodic', 'p' => 90, 'red' => 30, 'amber' => 60],
         ['k' => 'moyden', 'n' => 'MOYDEN', 's' => 'MOYDEN', 'g' => 'Bildirim ve sistemler', 'kind' => 'periodic', 'p' => 1825, 'red' => 90, 'amber' => 120],
@@ -49,8 +50,8 @@ class ComplianceEngine
         ['k' => 'egitim', 'n' => 'Eğitim', 's' => 'Eğitim', 'g' => 'Yönetim sistemi', 'kind' => 'periodic', 'p' => 365, 'red' => 30, 'amber' => 60],
     ];
 
-    public const RANK = ["missing" => 0, "overdue" => 1, "crit" => 2, "soon" => 3, "noperiod" => 4, "ok" => 6, "muaf" => 7];
-    public const STATE_L = ["overdue" => "Gecikmiş", "crit" => "Kritik", "soon" => "Yaklaşan", "ok" => "Güncel", "missing" => "Veri Yok", "noperiod" => "Periyot Yok", "muaf" => "Kapsam Dışı"];
+    public const RANK = ["missing" => 0, "overdue" => 1, "crit" => 2, "soon" => 3, "noperiod" => 4, "not_done" => 5, "ok" => 6, "done" => 6, "muaf" => 7];
+    public const STATE_L = ["overdue" => "Gecikmiş", "crit" => "Kritik", "soon" => "Yaklaşan", "ok" => "Güncel", "done" => "Yapıldı", "not_done" => "Yapılmadı", "missing" => "Veri Yok", "noperiod" => "Periyot Yok", "muaf" => "Kapsam Dışı"];
     public const DEFAULT_CFG = ['surecDays' => 90, 'staleDays' => 30, 'reviewDays' => 30, 'viewAll' => false, 'ob' => []];
 
     public static function getAll(): array
@@ -191,6 +192,14 @@ class ComplianceEngine
         $out = self::base($k, $it);
         $s = $it['s'] ?? null;
 
+        if ($k === 'kirlenmisSaha') {
+            return match ($s) {
+                'done' => array_replace($out, ['state' => 'done', 'label' => 'Kirlenmiş sahalar bildirimi yapıldı']),
+                'not_done' => array_replace($out, ['state' => 'not_done', 'label' => 'Kirlenmiş sahalar bildirimi yapılmadı']),
+                default => array_replace($out, ['label' => 'Bildirim durumu seçilmedi']),
+            };
+        }
+
         // GFB bilgileri Excel'deki mevcut izin kaydından ayrı tutulur.
         // Eski ve Excel'den gelen kayıtlar, tür seçilmediğinde mevcut izin hesabını kullanır.
         if ($k === 'izin' && ($firm['profile']['izinBelgeTuru'] ?? 'izin') === 'gfb') {
@@ -286,7 +295,9 @@ class ComplianceEngine
         }
 
         $p = null;
-        if (!empty($r['pBy'])) {
+        if ($k === 'ekomvet') {
+            $p = ($firm['profile']['ekomvetPeriyot'] ?? '6_ay') === '1_yil' ? 365 : 180;
+        } elseif (!empty($r['pBy'])) {
             $p = $r['pBy'][$firm['profile']['atiksuKurum'] ?? ''] ?? null;
         } else {
             $p = $r['p'];
@@ -380,6 +391,7 @@ class ComplianceEngine
             if (self::isLegacyItemStatus($it)) $it['s'] = null;
 
             if ($e['state'] === 'missing') {
+                if ($k === 'kirlenmisSaha') continue;
                 if (empty($it['s'])) {
                     $ask = $k === 'kstk' ? 'kapsamda mı? Nisan beyanı yapıldı mı?' : (self::obl($k)['ask'] ?? 'kapsam dışı mı, tarih mi?');
                     $out[] = ['k' => $k, 't' => "{$n}: durum girilmemiş ({$ask})"];
@@ -456,7 +468,7 @@ class ComplianceEngine
             if (self::isEngagementClosed($f) || (($f['status'] ?? null) === 'askida' && !$includeInactive)) continue;
             foreach (self::keys() as $k) {
                 $e = $evs[$f['id']][$k];
-                if (in_array($e['state'], ['ok', 'muaf'])) continue;
+                if (in_array($e['state'], ['ok', 'muaf', 'done', 'not_done'])) continue;
                 $rows[] = [$f, $k, $e];
             }
         }

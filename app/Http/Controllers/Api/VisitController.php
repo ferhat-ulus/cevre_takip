@@ -85,10 +85,31 @@ class VisitController extends Controller
                 })->values()
             : [];
 
+        $approvalNotices = VisitApprovalRequest::with('firm:id,data', 'reviewer:id,name')
+            ->where('requested_by_user_id', $user->id)
+            ->where('request_type', 'delete')
+            ->whereIn('status', ['approved', 'rejected', 'expired'])
+            ->whereNull('requester_notified_at')
+            ->orderByDesc('reviewed_at')->get()
+            ->map(function (VisitApprovalRequest $approval) {
+                $firmData = is_array($approval->firm?->data) ? $approval->firm->data : [];
+
+                return [
+                    'id' => $approval->id,
+                    'firm_name' => $firmData['name'] ?? 'Silinen/erişilemeyen tesis',
+                    'visit_date' => $approval->visit_date->toDateString(),
+                    'status' => $approval->status,
+                    'reviewed_at' => $approval->reviewed_at?->toIso8601String(),
+                    'reviewed_by' => $approval->reviewer?->name ?? 'Yönetici',
+                    'decision_note' => $approval->decision_note,
+                ];
+            })->values();
+
         return Inertia::render('ZiyaretTakvimi', [
             'firms' => $firms,
             'consultants' => $consultants,
             'approvalRequests' => $approvalRequests,
+            'approvalNotices' => $approvalNotices,
             'holidays' => $this->calendar->blockedDates(now(BusinessCalendar::TIMEZONE)->year - 1, now(BusinessCalendar::TIMEZONE)->year + 3),
             'isAdmin' => $user->role === 'admin',
             'timezone' => BusinessCalendar::TIMEZONE,
@@ -100,7 +121,7 @@ class VisitController extends Controller
         $user = $request->user();
         $consultantFilter = $request->query('consultant', 'all');
         
-        $query = Visit::with(['firm', 'user']);
+        $query = Visit::with(['firm', 'user', 'completedBy:id,name']);
         if ($user->role === 'admin') {
             $query->with('ministryEnteredBy:id,name');
         }
@@ -128,18 +149,21 @@ class VisitController extends Controller
 
             $event = [
                 'id' => $v->id,
-                'title' => $firmName . ' - ' . $visitTitle,
+                'title' => ($v->completed_at ? '✓ ' : '') . $firmName . ' - ' . $visitTitle,
                 'start' => $v->visit_date,
                 'allDay' => true,
-                'backgroundColor' => filled(trim((string) $v->notes)) ? '#d97706' : '#4f46e5',
-                'borderColor' => filled(trim((string) $v->notes)) ? '#b45309' : '#4f46e5',
+                'backgroundColor' => $v->completed_at ? '#047857' : (filled(trim((string) $v->notes)) ? '#d97706' : '#4f46e5'),
+                'borderColor' => $v->completed_at ? '#065f46' : (filled(trim((string) $v->notes)) ? '#b45309' : '#4f46e5'),
                 'textColor' => '#ffffff',
                 'classNames' => filled(trim((string) $v->notes)) ? ['visit-has-note'] : [],
                 'extendedProps' => [
                     'user_id' => $v->user_id,
                     'firm_name' => $firmName,
                     'notes' => trim((string) $v->notes),
-                    'consultant' => $userName
+                    'consultant' => $userName,
+                    'is_completed' => (bool) $v->completed_at,
+                    'completed_at' => $v->completed_at?->toIso8601String(),
+                    'completed_by' => $v->completedBy?->name,
                 ]
             ];
 
@@ -591,6 +615,56 @@ class VisitController extends Controller
             'ministry_entered_at' => $visit->ministry_entered_at?->toIso8601String(),
             'ministry_entered_by' => $visit->ministryEnteredBy?->name,
         ]);
+    }
+
+    public function setCompletion(Request $request, int $id)
+    {
+        $validated = $request->validate(['completed' => ['required', 'boolean']]);
+        $user = $request->user();
+
+        $visit = DB::transaction(function () use ($user, $id, $validated, $request) {
+            $visit = Visit::query()->lockForUpdate()->findOrFail($id);
+            abort_unless($user->role === 'admin' || (int) $visit->user_id === (int) $user->id, 403);
+
+            $completed = (bool) $validated['completed'];
+            $visit->completed_at = $completed ? now(BusinessCalendar::TIMEZONE) : null;
+            $visit->completed_by_user_id = $completed ? $user->id : null;
+            $visit->save();
+
+            $firm = Firm::query()->find($visit->firm_id);
+            $firmName = $firm?->data['name'] ?? 'Bilinmeyen tesis';
+            ActivityLog::create([
+                'user_id' => $user->id,
+                'action' => $completed ? 'visit_marked_completed' : 'visit_completion_cleared',
+                'description' => ($completed ? 'Ziyaret tamamlandı olarak işaretlendi: ' : 'Ziyaret tamamlandı işareti kaldırıldı: ')
+                    . $firmName . ' / Tarih: ' . Carbon::parse($visit->visit_date)->format('d.m.Y'),
+                'ip_address' => $request->ip(),
+            ]);
+
+            return $visit->load('completedBy:id,name');
+        });
+
+        return response()->json([
+            'ok' => true,
+            'completed' => (bool) $visit->completed_at,
+            'completed_at' => $visit->completed_at?->toIso8601String(),
+            'completed_by' => $visit->completedBy?->name,
+        ]);
+    }
+
+    public function acknowledgeApprovalNotice(Request $request, int $id)
+    {
+        $approval = VisitApprovalRequest::query()->findOrFail($id);
+        abort_unless(
+            (int) $approval->requested_by_user_id === (int) $request->user()->id
+                && $approval->request_type === 'delete'
+                && in_array($approval->status, ['approved', 'rejected', 'expired'], true),
+            403,
+        );
+
+        $approval->update(['requester_notified_at' => now(BusinessCalendar::TIMEZONE)]);
+
+        return response()->json(['ok' => true]);
     }
 
     public function destroy(Request $request, $id)

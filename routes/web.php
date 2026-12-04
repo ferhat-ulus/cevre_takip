@@ -202,11 +202,15 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::get('/api/visits/form-data', [VisitController::class, 'getFormData']);
     Route::get('/api/visits', [VisitController::class, 'getEvents']);
     Route::post('/api/visits', [VisitController::class, 'store'])->middleware('module.write:environment');
+    Route::post('/api/visits/{id}/completion', [VisitController::class, 'setCompletion'])
+        ->whereNumber('id')->middleware('module.write:environment');
     Route::post('/api/visits/{id}/ministry-transfer', [VisitController::class, 'setMinistryTransfer'])
         ->whereNumber('id')->middleware(['admin', 'module.write:environment']);
     Route::delete('/api/visits/{id}', [VisitController::class, 'destroy'])->middleware('module.write:environment');
     Route::post('/api/visits/approvals/{id}/{decision}', [VisitController::class, 'decideApproval'])
         ->whereNumber('id')->whereIn('decision', ['approve', 'reject'])->middleware('admin');
+    Route::post('/api/visits/approvals/{id}/notice-read', [VisitController::class, 'acknowledgeApprovalNotice'])
+        ->whereNumber('id');
     
     Route::get('/visit-data', [VisitController::class, 'getFormData']);
     Route::get('/visit-events', [VisitController::class, 'getEvents']);
