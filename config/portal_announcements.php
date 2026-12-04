@@ -1,6 +1,26 @@
 <?php
 
 return [
+    'contaminated-sites-declaration' => [
+        'published' => true,
+        'publishedAt' => '2026-12-04',
+        'context' => 'portal',
+        'title' => 'Kirlenmiş Sahalar Bildirimi takibi',
+        'paragraphs' => [
+            'Tesis detayındaki Bildirim ve sistemler bölümüne Kirlenmiş Sahalar Bildirimi durumu eklendi.',
+            'İlgili tesis için Yapıldı veya Yapılmadı seçimini yapıp tesis bilgilerini kaydedebilirsiniz. Bu bildirim için periyodik hatırlatma oluşturulmaz.',
+        ],
+    ],
+    'calendar-visit-completion-and-deletion-results' => [
+        'published' => true,
+        'publishedAt' => '2026-12-04',
+        'context' => 'portal',
+        'title' => 'Takvim ziyaretlerinde tamamlandı durumu ve silme talebi sonucu',
+        'paragraphs' => [
+            'Bir ziyareti tamamlandı olarak işaretlemek için takvimde kaydı açıp Tamamlandı olarak işaretle düğmesini kullanabilirsiniz. Durum takvimde yeşil renkle gösterilir ve diğer takip hesaplarını değiştirmez.',
+            'Silme talebiniz yönetici tarafından sonuçlandırıldığında karar takvim sayfasında gösterilir. Sonucu gördükten sonra Anladım düğmesiyle bildirimi kapatabilirsiniz; e-posta gönderilmez.',
+        ],
+    ],
     'wastewater-annual-verification' => [
         'published' => true,
         'publishedAt' => '2026-11-18',
