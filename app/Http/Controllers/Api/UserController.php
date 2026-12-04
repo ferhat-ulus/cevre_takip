@@ -401,7 +401,7 @@ class UserController extends Controller
             'can_be_consultant' => 'sometimes|boolean',
             'password' => 'nullable|string|min:6',
             'module_accesses' => ['nullable', 'array'],
-            'module_accesses.*' => ['nullable', 'in:advisor,viewer'],
+            'module_accesses.*' => ['nullable', 'in:advisor,viewer,coordinator'],
         ]);
 
         $tempPassword = $request->password ?: Str::random(10);
@@ -529,7 +529,7 @@ class UserController extends Controller
         if (array_key_exists('module_accesses', $patch)) {
             $request->validate([
                 'module_accesses' => ['array'],
-                'module_accesses.*' => ['nullable', 'in:advisor,viewer'],
+                'module_accesses.*' => ['nullable', 'in:advisor,viewer,coordinator'],
             ]);
             $this->syncModuleAccesses($user, $patch['module_accesses']);
             $user->sess_ver += 1;
@@ -552,14 +552,26 @@ class UserController extends Controller
 
     private function syncModuleAccesses(User $user, array $accesses): void
     {
-        $modules = AppModule::query()->get(['id']);
-        $allowedRoles = [AppModule::ROLE_ADVISOR, AppModule::ROLE_VIEWER];
+        $modules = AppModule::query()->get(['id', 'key']);
+        $tmgdId = $modules->firstWhere('key', 'tmgd')?->id;
+        if ($tmgdId && ($accesses[$tmgdId] ?? null) === 'coordinator') {
+            $existingCoordinator = ModuleUserAccess::query()->where('module_id', $tmgdId)->where('role', 'coordinator')
+                ->where('user_id', '!=', $user->id)->first();
+            if ($existingCoordinator) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'module_accesses' => 'TMGD Takip için yalnızca bir koordinatör seçilebilir. Önce mevcut koordinatörün rolünü kaldırın.',
+                ]);
+            }
+        }
 
-        DB::transaction(function () use ($user, $accesses, $modules, $allowedRoles) {
+        DB::transaction(function () use ($user, $accesses, $modules, $tmgdId) {
             ModuleUserAccess::query()->where('user_id', $user->id)->delete();
 
             foreach ($modules as $module) {
                 $role = $accesses[$module->id] ?? null;
+                $allowedRoles = (int) $module->id === (int) $tmgdId
+                    ? [AppModule::ROLE_ADVISOR, 'coordinator']
+                    : [AppModule::ROLE_ADVISOR, AppModule::ROLE_VIEWER];
                 if (!in_array($role, $allowedRoles, true)) {
                     continue;
                 }

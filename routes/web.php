@@ -7,6 +7,7 @@ use Inertia\Inertia;
 use App\Http\Middleware\EnsureEnvironmentModuleSelected;
 use App\Http\Middleware\EnsureWasteModuleSelected;
 use App\Http\Middleware\EnsureOfferModuleSelected;
+use App\Http\Middleware\EnsureTmgdModuleSelected;
 use App\Models\AppModule;
 
 // CONTROLLER SINIFLARI
@@ -26,6 +27,7 @@ use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\CalendarHolidayController;
 use App\Http\Controllers\Api\PersonalWorkPlanController;
 use App\Http\Controllers\Api\OfferController;
+use App\Http\Controllers\Api\TmgdController;
 
 // GİRİŞ VE ÇIKIŞ ROTALARI
 Route::get('/login', function () {
@@ -67,11 +69,12 @@ Route::middleware(['auth', 'session.current'])->group(function () {
             'modules' => $query->get()->map(fn (AppModule $module) => [
                 'name' => $module->name,
                 'description' => $module->description,
-                'available' => $module->is_active && in_array($module->key, ['environment', 'waste', 'offers'], true),
+                'available' => $module->is_active && in_array($module->key, ['environment', 'waste', 'offers', 'tmgd'], true),
                 'href' => $module->is_active ? match ($module->key) {
                     'environment' => '/moduller/cevre-takip',
                     'waste' => '/moduller/atik-takip',
                     'offers' => '/moduller/teklif-takip',
+                    'tmgd' => '/moduller/tmgd-takip',
                     default => null,
                 } : null,
             ])->values(),
@@ -99,6 +102,23 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
         return redirect()->route('offers.index');
     })->middleware('module.access:offers')->name('modules.select.offers');
+
+    Route::post('/moduller/tmgd-takip', function (Request $request) {
+        abort_unless(AppModule::where('key', 'tmgd')->where('is_active', true)->exists(), 404);
+        $request->session()->put('active_module', 'tmgd');
+        return redirect()->route('tmgd.index');
+    })->middleware('module.access:tmgd')->name('modules.select.tmgd');
+
+    Route::middleware([EnsureTmgdModuleSelected::class, 'module.access:tmgd'])->group(function () {
+        Route::get('/tmgd-takip', [TmgdController::class, 'index'])->name('tmgd.index');
+        Route::get('/tmgd-takip/rapor.pdf', [TmgdController::class, 'report'])->name('tmgd.report');
+        Route::post('/api/tmgd/tesisler', [TmgdController::class, 'storeFacility'])->middleware('module.write:tmgd');
+        Route::put('/api/tmgd/tesisler/{facility}', [TmgdController::class, 'updateFacility'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::get('/tmgd-takip/tesis/{facility}', [TmgdController::class, 'show'])->whereNumber('facility')->name('tmgd.facility');
+        Route::put('/api/tmgd/tesisler/{facility}/yukumlulukler', [TmgdController::class, 'saveObligations'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::post('/api/tmgd/tesisler/{facility}/ziyaretler', [TmgdController::class, 'storeVisit'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::patch('/api/tmgd/ziyaretler/{visit}/onay', [TmgdController::class, 'confirmVisit'])->whereNumber('visit')->middleware('module.write:tmgd');
+    });
 
     Route::middleware([EnsureOfferModuleSelected::class, 'module.access:offers'])->group(function () {
         Route::get('/teklif-takip', [OfferController::class, 'index'])->name('offers.index');

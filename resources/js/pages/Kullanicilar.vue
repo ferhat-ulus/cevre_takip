@@ -473,6 +473,9 @@ const submitHandover = async () => {
                                 <select v-else-if="form.module_accesses[module.id] && module.key === 'waste'" v-model="form.module_accesses[module.id]" aria-label="Atık Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                     <option value="viewer">Yalnızca istatistikler</option><option value="advisor">Atık Takip erişimi</option>
                                 </select>
+                                <select v-else-if="form.module_accesses[module.id] && module.key === 'tmgd'" v-model="form.module_accesses[module.id]" aria-label="TMGD Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <option value="advisor">Danışman</option><option value="coordinator">Koordinatör</option>
+                                </select>
                             </div>
                         </div>
                     </div>
@@ -548,6 +551,9 @@ const submitHandover = async () => {
                                 </select>
                                 <select v-else-if="form.module_accesses[module.id] && module.key === 'waste'" v-model="form.module_accesses[module.id]" aria-label="Atık Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
                                     <option value="viewer">Yalnızca istatistikler</option><option value="advisor">Atık Takip erişimi</option>
+                                </select>
+                                <select v-else-if="form.module_accesses[module.id] && module.key === 'tmgd'" v-model="form.module_accesses[module.id]" aria-label="TMGD Takip erişim türü" class="mt-2 w-full rounded-md border border-slate-300 bg-white p-1.5 text-xs dark:border-slate-600 dark:bg-slate-700 dark:text-white">
+                                    <option value="advisor">Danışman</option><option value="coordinator">Koordinatör</option>
                                 </select>
                             </div>
                         </div>

@@ -1,6 +1,6 @@
 # Çevre Takip ve Atık Takip Portalı
 
-Ulus Çevre'nin çevre danışmanlığı yaptığı tesisleri, mevzuat yükümlülüklerini, ziyaret takvimini, atık taşıma kayıtlarını ve teklif süreçlerini takip etmek için kullanılan web uygulamasıdır. Uygulama **Çevre Takip**, **Atık Takip** ve **Teklif Takip** modüllerini ayrı çalışma alanları olarak sunar.
+Ulus Çevre'nin çevre danışmanlığı yaptığı tesisleri, mevzuat yükümlülüklerini, ziyaret takvimini, atık taşıma kayıtlarını, teklif süreçlerini ve TMGD yükümlülüklerini takip etmek için kullanılan web uygulamasıdır. Uygulama **Çevre Takip**, **Atık Takip**, **Teklif Takip** ve **TMGD Takip** modüllerini ayrı çalışma alanları olarak sunar.
 
 Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.md) dosyasına bakın.
 
@@ -38,6 +38,15 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Olumlu sonuçlanan yeni müşteri adayları tesis kaydına dönüştürülür. Mevcut tesis teklifinde cari ve iletişim bilgileri tesis profiline aktarılır; unvan yalnızca açıkça seçildiğinde değiştirilir.
 - Modül seçimi ve erişim rolleri, Çevre Takip ve Atık Takip çalışma alanlarından ayrı tutulur.
 
+### TMGD Takip
+
+- TMGD tesisleri, danışman ataması ve yükümlülük kayıtları Çevre Takip tesis verilerinden ayrı tutulur.
+- TMGD danışmanları yalnızca kendilerine atanmış tesisleri görür; koordinatör tüm TMGD tesislerini görür ve atamaları yönetir. Tek koordinatör, Kullanıcılar ve Erişimler ekranından seçilir; sistem yöneticileri tüm modüllerde yönetici erişimine sahiptir.
+- TMFB geçerlilik tarihi, iki yıllık eğitim yenileme periyodu ve 30 Nisan son tarihli yıllık faaliyet raporu izlenir. Tarihe 60 gün ve 30 gün kala uyarı durumu gösterilir.
+- Tehlikeli Madde Tespit Raporu, taşımacılık zinciri yükümlülükleri, Güvenlik Planı, İşletme Denetim Genelgesi evrakları ve e-Devlet raporları “Uygun / Uygun değil” olarak işaretlenebilir. Her konu için not tutulur.
+- Gerçekleşen ziyaret, gerçekleşme tarihinden sonra kaydedilir. İşletme yetkilisi onayı için 15 günlük süre izlenir; onay, onay veren yetkili adı ve gerekiyorsa açıklamayla kaydedilir. E-posta gönderilmez.
+- TMGD PDF raporunda her tesis kendi sayfasında yer alır; yükümlülükler, notlar ve son ziyaretler gösterilir.
+
 ## Güncel iş akışları
 
 ### Tesis ve belge bilgileri
@@ -74,7 +83,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - **Başlıca paketler:** Laravel Fortify, PhpSpreadsheet, DomPDF ve Spatie Laravel Backup.
 - **Grafikler ve raporlar:** Chart.js, Vue Chart.js ve PDF/görsel dışa aktarma araçları.
 
-Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır. Teklif kayıtları offers, fiyat değişiklik geçmişi offer_price_histories tablolarında tutulur; konu etiketleri config/offer_tags.php kataloğundan alınır.
+Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır. Teklif kayıtları offers, fiyat değişiklik geçmişi offer_price_histories tablolarında tutulur; konu etiketleri config/offer_tags.php kataloğundan alınır. TMGD tesisi, yükümlülük kaydı ve gerçekleşen ziyaretler sırasıyla tmgd_facilities, tmgd_obligation_entries ve tmgd_visits tablolarında tutulur.
 
 Mevzuat yükümlülüklerinin hesaplanması app/Services/ComplianceEngine.php içindedir. Varsayılan ve dinamik yükümlülükleri birlikte almak için ComplianceEngine::getAll() kullanılmalıdır.
 
