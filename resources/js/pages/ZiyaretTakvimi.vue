@@ -784,16 +784,16 @@ onUnmounted(() => {
         </div>
 
         <!-- 2. ZİYARET DETAY VE İKİ AŞAMALI SİLME MODALI -->
-        <div v-if="showEventModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-            <div class="bg-white dark:bg-[#1e293b] rounded-xl p-6 w-full max-w-md shadow-xl border border-slate-200 dark:border-slate-700 text-sm">
-                <div class="flex justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-3 mb-4">
+        <div v-if="showEventModal" class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-3 backdrop-blur-sm sm:items-center">
+            <div class="flex max-h-[calc(100vh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-6 text-sm shadow-xl dark:border-slate-700 dark:bg-[#1e293b]">
+                <div class="mb-4 flex shrink-0 items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-700">
                     <h3 class="text-lg font-bold text-slate-800 dark:text-white">Ziyaret Detayı</h3>
                     <button @click="showEventModal = false" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                     </button>
                 </div>
 
-                <div class="space-y-4 mb-6">
+                <div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
                     <div :class="[
                         'rounded-lg border p-3',
                         selectedEvent.isCompleted
@@ -911,8 +911,8 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <div class="flex justify-end">
-                    <button @click="showEventModal = false" class="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition text-xs">Kapat</button>
+                <div class="mt-3 flex shrink-0 justify-end border-t border-slate-200 pt-3 dark:border-slate-700">
+                    <button @click="showEventModal = false" class="rounded-lg px-4 py-2 text-xs text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Kapat</button>
                 </div>
             </div>
         </div>
