@@ -7,6 +7,7 @@ use App\Models\AppModule;
 use App\Models\ActivityLog;
 use App\Models\TmgdFacility;
 use App\Models\TmgdObligationEntry;
+use App\Models\TmgdTrainingRecord;
 use App\Models\TmgdVisit;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -29,13 +30,18 @@ class TmgdController extends Controller
         ['key' => 'e_devlet_reports', 'label' => 'e-Devlet raporları sisteme girilmiş ve onaylanmış mı?', 'type' => 'suitability'],
     ];
 
+    private const TRAINING_TYPES = [
+        'adr_basic' => 'ADR Temel Eğitimi',
+        'adr_specialty' => 'ADR Uzmanlık Eğitimi',
+    ];
+
     public function index(Request $request)
     {
         $user = $request->user();
         $coordinator = $this->isCoordinator($user);
         $status = $request->query('status') === 'archived' ? 'archived' : 'active';
         $base = $this->visibleFacilities($user, $coordinator);
-        $query = (clone $base)->where('status', $status)->with('consultant:id,name')->withCount([
+        $query = (clone $base)->where('status', $status)->with(['consultant:id,name', 'trainings'])->withCount([
             'visits as pending_visit_count' => fn ($q) => $q->where('confirmation_status', 'pending'),
         ])->orderBy('name');
         $facilities = $query->get()->map(fn (TmgdFacility $facility) => [
@@ -150,7 +156,7 @@ class TmgdController extends Controller
         $entries = $facility->entries()->whereIn('period_key', ['current', (string) $year])->get()
             ->keyBy(fn ($entry) => $entry->obligation_key.':'.$entry->period_key);
         $today = CarbonImmutable::today('Europe/Istanbul');
-        $obligations = collect(self::OBLIGATIONS)->map(function (array $item) use ($entries, $year, $today) {
+        $obligations = collect(self::OBLIGATIONS)->reject(fn (array $item) => $item['type'] === 'training')->map(function (array $item) use ($entries, $year, $today) {
             $period = $item['type'] === 'annual' ? (string) $year : 'current';
             $entry = $entries->get($item['key'].':'.$period);
             $dueDate = match ($item['type']) {
@@ -171,12 +177,14 @@ class TmgdController extends Controller
         })->values();
 
         $visits = $facility->visits()->with('advisor:id,name')->orderByDesc('visited_at')->get()->map(fn (TmgdVisit $visit) => $this->serializeVisit($visit, $today));
+        $trainings = $facility->trainings()->with('creator:id,name')->orderByDesc('trained_at')->orderByDesc('id')->get()
+            ->map(fn (TmgdTrainingRecord $training) => $this->serializeTraining($training, $today));
         return Inertia::render('TmgdTesis', [
             'facility' => ['id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
                 'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id,
                 'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
                 'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
-            'obligations' => $obligations, 'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
+            'obligations' => $obligations, 'trainings' => $trainings, 'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
             'selectedYear' => $year, 'years' => $years,
             'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
                 ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
@@ -194,6 +202,7 @@ class TmgdController extends Controller
         $definitions = collect(self::OBLIGATIONS)->keyBy('key');
         DB::transaction(function () use ($values, $facility, $request, $definitions) {
             foreach ($values['entries'] as $key => $data) {
+                if ($key === 'training') continue;
                 $definition = $definitions->get($key);
                 if (!$definition || !is_array($data)) continue;
                 $period = $definition['type'] === 'annual' ? (string) $values['year'] : 'current';
@@ -283,11 +292,88 @@ class TmgdController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function storeTraining(Request $request, TmgdFacility $facility)
+    {
+        $this->authorizeFacility($request->user(), $facility, true);
+        $values = $request->validate([
+            'training_type' => ['required', 'in:adr_basic,adr_specialty'],
+            'trained_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $training = $facility->trainings()->create([...$values, 'created_by' => $request->user()->id]);
+        return response()->json(['ok' => true, 'id' => $training->id]);
+    }
+
+    public function visualReport(Request $request)
+    {
+        $user = $request->user();
+        $coordinator = $this->isCoordinator($user);
+        $currentYear = (int) now('Europe/Istanbul')->year;
+        $year = (int) $request->query('year', $currentYear);
+        $facilities = $this->visibleFacilities($user, $coordinator)->with([
+            'consultant:id,name', 'entries', 'trainings.creator:id,name',
+            'visits' => fn ($query) => $query->with('advisor:id,name')->orderByDesc('visited_at'),
+        ])->orderBy('name')->get();
+        $firstStartYear = $facilities->pluck('started_at')->filter()->map(fn ($date) => CarbonImmutable::parse($date)->year)->min();
+        $firstEntryYear = $facilities->flatMap(fn ($facility) => $facility->entries)
+            ->where('obligation_key', 'annual_report')->filter(fn ($entry) => preg_match('/^\d{4}$/', $entry->period_key))
+            ->min(fn ($entry) => (int) $entry->period_key);
+        $firstYear = min(array_filter([(int) ($firstStartYear ?: 0), (int) ($firstEntryYear ?: 0), $currentYear]));
+        abort_unless($year >= $firstYear && $year <= $currentYear, 404);
+        $today = CarbonImmutable::today('Europe/Istanbul');
+        $rows = $facilities->map(function (TmgdFacility $facility) use ($year, $today) {
+            $entries = $facility->entries->keyBy(fn ($entry) => $entry->obligation_key.':'.$entry->period_key);
+            $obligations = collect(self::OBLIGATIONS)->reject(fn (array $item) => $item['type'] === 'training')->map(function (array $item) use ($entries, $year, $today, $facility) {
+                $period = $item['type'] === 'annual' ? (string) $year : 'current';
+                $entry = $entries->get($item['key'].':'.$period);
+                $preEngagementYear = $item['type'] === 'annual' && $facility->started_at && $year < (int) $facility->started_at->format('Y');
+                $dueDate = match ($item['type']) {
+                    'date' => $entry?->record_date ? CarbonImmutable::parse($entry->record_date)->startOfDay() : null,
+                    'annual' => CarbonImmutable::create($year, 4, 30, 0, 0, 0, 'Europe/Istanbul'),
+                    default => null,
+                };
+                $state = $preEngagementYear ? 'not_applicable' : ($item['type'] === 'annual'
+                    ? (($entry?->state === 'done') ? 'done' : ($entry?->state === 'pending' ? ($today->gt($dueDate) ? 'overdue' : 'pending') : 'missing'))
+                    : ($item['type'] === 'date'
+                        ? (!$dueDate ? 'missing' : ($dueDate->lt($today) ? 'overdue' : ($dueDate->diffInDays($today) <= 60 ? 'soon' : 'ok')))
+                        : ($entry?->state ?: 'missing')));
+                return ['key' => $item['key'], 'label' => $item['label'], 'status' => $state,
+                    'date' => $entry?->record_date?->format('Y-m-d'), 'note' => $entry?->note];
+            })->values();
+            $trainings = $facility->trainings->sortByDesc(fn ($training) => [$training->trained_at?->format('Y-m-d'), $training->id])->values()
+                ->map(fn (TmgdTrainingRecord $training) => $this->serializeTraining($training, $today));
+            $latestByType = $trainings->where('training_type', '!=', 'legacy')->groupBy('training_type')->map(fn ($items) => $items->first())->values();
+            $visits = $facility->visits->map(fn (TmgdVisit $visit) => $this->serializeVisit($visit, $today));
+            return [
+                'id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
+                'consultant' => $facility->consultant?->name, 'status' => $facility->status,
+                'obligations' => $obligations, 'trainings' => $trainings,
+                'latest_trainings' => $latestByType->values(),
+                'visits' => $visits, 'pending_visits' => $visits->whereIn('confirmation_status', ['pending', 'overdue'])->count(),
+            ];
+        })->values();
+        $allObligations = $rows->flatMap(fn ($row) => $row['obligations']);
+        $latestTrainings = $rows->flatMap(fn ($row) => $row['latest_trainings']);
+        $missingTrainingTypes = $rows->sum(fn ($row) => max(0, count(self::TRAINING_TYPES) - $row['latest_trainings']->count()));
+        return Inertia::render('TmgdGorselRapor', [
+            'facilities' => $rows, 'isCoordinator' => $coordinator, 'selectedYear' => $year,
+            'years' => range($firstYear, $currentYear),
+            'summary' => [
+                'facilities' => $rows->count(),
+                'overdue' => $allObligations->where('status', 'overdue')->count() + $latestTrainings->where('status', 'overdue')->count(),
+                'upcoming' => $allObligations->where('status', 'soon')->count() + $latestTrainings->whereIn('status', ['soon', 'critical'])->count(),
+                'missing' => $allObligations->where('status', 'missing')->count() + $missingTrainingTypes,
+                'pending_visits' => $rows->sum('pending_visits'),
+                'annual_done' => $rows->sum(fn ($row) => $row['obligations']->where('key', 'annual_report')->where('status', 'done')->count()),
+            ],
+        ]);
+    }
+
     public function report(Request $request)
     {
         $user = $request->user();
         $year = (int) $request->query('year', now('Europe/Istanbul')->year);
-        $facilities = $this->visibleFacilities($user, $this->isCoordinator($user))->with(['consultant:id,name', 'entries', 'visits.advisor:id,name'])->orderBy('name')->get();
+        $facilities = $this->visibleFacilities($user, $this->isCoordinator($user))->with(['consultant:id,name', 'entries', 'visits.advisor:id,name', 'trainings.creator:id,name'])->orderBy('name')->get();
         $currentYear = (int) now('Europe/Istanbul')->year;
         $firstStartYear = $facilities->pluck('started_at')->filter()->map(fn ($date) => (int) CarbonImmutable::parse($date)->format('Y'))->min();
         $firstEntryYear = DB::table('tmgd_obligation_entries')->whereIn('facility_id', $facilities->pluck('id'))
@@ -300,6 +386,7 @@ class TmgdController extends Controller
             'contract_date' => $facility->contract_date?->format('d.m.Y'), 'started_at' => $facility->started_at?->format('d.m.Y'),
             'ended_at' => $facility->ended_at?->format('d.m.Y'), 'obligations' => $this->reportObligations($facility, $year),
             'visits' => $facility->visits->sortByDesc('visited_at')->take(3)->map(fn ($visit) => $this->serializeVisit($visit, CarbonImmutable::today('Europe/Istanbul')))->values(),
+            'trainings' => $facility->trainings->sortByDesc('trained_at')->map(fn (TmgdTrainingRecord $training) => $this->serializeTraining($training, CarbonImmutable::today('Europe/Istanbul')))->values(),
         ]);
         return Pdf::loadView('reports.tmgd', ['facilities' => $payload, 'year' => $year, 'generatedAt' => now('Europe/Istanbul')])
             ->setPaper('a4', 'portrait')->download("tmgd-takip-{$year}.pdf");
@@ -309,6 +396,7 @@ class TmgdController extends Controller
     {
         $items = [];
         foreach (self::OBLIGATIONS as $definition) {
+            if ($definition['type'] === 'training') continue;
             $period = $definition['type'] === 'annual' ? (string) $year : 'current';
             $entry = $facility->entries->first(fn ($e) => $e->obligation_key === $definition['key'] && $e->period_key === $period);
             $preEngagementYear = $definition['type'] === 'annual' && $facility->started_at && $year < (int) $facility->started_at->format('Y');
@@ -330,13 +418,30 @@ class TmgdController extends Controller
         return $items;
     }
 
+    private function serializeTraining(TmgdTrainingRecord $training, CarbonImmutable $today): array
+    {
+        $due = CarbonImmutable::parse($training->trained_at)->addYears(2)->startOfDay();
+        $days = $today->diffInDays($due, false);
+        $status = $due->lt($today) ? 'overdue' : ($days <= 30 ? 'critical' : ($days <= 60 ? 'soon' : 'ok'));
+        return [
+            'id' => $training->id, 'training_type' => $training->training_type,
+            'label' => self::TRAINING_TYPES[$training->training_type] ?? 'Türü belirtilmemiş eski eğitim kaydı',
+            'trained_at' => $training->trained_at?->format('Y-m-d'), 'due_date' => $due->format('Y-m-d'),
+            'status' => $status, 'note' => $training->note,
+            'created_by' => $training->creator?->name,
+        ];
+    }
+
     private function facilityStatus(TmgdFacility $facility): string
     {
         if ($facility->status === 'archived') return 'Arşivde';
         $today = CarbonImmutable::today('Europe/Istanbul');
         foreach ($facility->entries as $entry) {
             if ($entry->obligation_key === 'tmfb' && $entry->record_date && $entry->record_date->lt($today)) return 'Süresi geçmiş yükümlülük var';
-            if ($entry->obligation_key === 'training' && $entry->record_date && $entry->record_date->copy()->addYears(2)->lt($today)) return 'Eğitim yenilemesi gecikmiş';
+        }
+        foreach ($facility->trainings->where('training_type', '!=', 'legacy')->groupBy('training_type') as $records) {
+            $latest = $records->sortByDesc('trained_at')->first();
+            if ($latest?->trained_at && $latest->trained_at->copy()->addYears(2)->lt(CarbonImmutable::today('Europe/Istanbul'))) return 'Eğitim yenilemesi gecikmiş';
         }
         return 'Takipte';
     }

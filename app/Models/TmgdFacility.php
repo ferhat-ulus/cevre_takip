@@ -15,4 +15,5 @@ class TmgdFacility extends Model
     public function consultant(): BelongsTo { return $this->belongsTo(User::class, 'consultant_user_id'); }
     public function entries(): HasMany { return $this->hasMany(TmgdObligationEntry::class, 'facility_id'); }
     public function visits(): HasMany { return $this->hasMany(TmgdVisit::class, 'facility_id'); }
+    public function trainings(): HasMany { return $this->hasMany(TmgdTrainingRecord::class, 'facility_id'); }
 }

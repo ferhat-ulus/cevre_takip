@@ -112,6 +112,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::middleware([EnsureTmgdModuleSelected::class, 'module.access:tmgd'])->group(function () {
         Route::get('/tmgd-takip', [TmgdController::class, 'index'])->name('tmgd.index');
         Route::get('/tmgd-takip/rapor.pdf', [TmgdController::class, 'report'])->name('tmgd.report');
+        Route::get('/tmgd-takip/gorsel-rapor', [TmgdController::class, 'visualReport'])->name('tmgd.visual-report');
         Route::post('/api/tmgd/tesisler', [TmgdController::class, 'storeFacility'])->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}', [TmgdController::class, 'updateFacility'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}/calisma-donemi', [TmgdController::class, 'updateEngagement'])->whereNumber('facility')->middleware('module.write:tmgd');
@@ -119,6 +120,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         Route::get('/tmgd-takip/tesis/{facility}', [TmgdController::class, 'show'])->whereNumber('facility')->name('tmgd.facility');
         Route::put('/api/tmgd/tesisler/{facility}/yukumlulukler', [TmgdController::class, 'saveObligations'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::post('/api/tmgd/tesisler/{facility}/ziyaretler', [TmgdController::class, 'storeVisit'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::post('/api/tmgd/tesisler/{facility}/egitimler', [TmgdController::class, 'storeTraining'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::patch('/api/tmgd/ziyaretler/{visit}/onay', [TmgdController::class, 'confirmVisit'])->whereNumber('visit')->middleware('module.write:tmgd');
     });
 

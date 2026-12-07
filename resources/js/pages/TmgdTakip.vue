@@ -54,6 +54,7 @@ async function submitHandover() {
             <div class="flex flex-wrap gap-2">
                 <select :value="selectedYear" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800" @change="router.get('/tmgd-takip', { status: selectedStatus, year: $event.target.value }, { preserveState: true })"><option v-for="year in years" :key="year" :value="year">{{ year }} raporu</option></select>
                 <a :href="`/tmgd-takip/rapor.pdf?year=${selectedYear}`" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700">PDF rapor</a>
+                <Link :href="`/tmgd-takip/gorsel-rapor?year=${selectedYear}`" class="rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-500/40 dark:text-indigo-300 dark:hover:bg-indigo-500/10">Görsel rapor</Link>
                 <button v-if="isCoordinator && selectedStatus === 'active'" class="rounded-lg border border-indigo-300 px-3 py-2 text-sm font-semibold text-indigo-700 dark:border-indigo-500/40 dark:text-indigo-300" @click="openHandover">Danışman devri</button>
                 <button v-if="isCoordinator" class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700" @click="modal = true">+ Tesis ekle</button>
             </div>

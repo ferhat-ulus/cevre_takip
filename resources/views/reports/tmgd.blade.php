@@ -32,6 +32,14 @@
             <tr><td class="label">{{ $item['label'] }}</td><td>{{ $item['state'] }}@if($item['date'] !== '—')<br>{{ $item['date'] }}@endif</td><td class="note">{{ $item['note'] }}</td></tr>
         @endforeach
         </tbody></table>
+        <h2>Eğitim kayıtları</h2>
+        @if(count($facility['trainings']))
+            <table><thead><tr><th>Eğitim</th><th>Verildiği tarih</th><th>Yenileme tarihi</th><th>Durum</th><th>Not</th></tr></thead><tbody>
+            @foreach($facility['trainings'] as $training)
+                <tr><td>{{ $training['label'] }}</td><td>{{ $training['trained_at'] ? \Carbon\CarbonImmutable::parse($training['trained_at'])->format('d.m.Y') : '—' }}</td><td>{{ $training['due_date'] ? \Carbon\CarbonImmutable::parse($training['due_date'])->format('d.m.Y') : '—' }}</td><td>{{ ['overdue' => 'Süresi geçti', 'critical' => '30 gün içinde yenilenecek', 'soon' => '60 gün içinde yenilenecek', 'ok' => 'Güncel'][$training['status']] ?? $training['status'] }}</td><td class="note">{{ $training['note'] ?: '—' }}</td></tr>
+            @endforeach
+            </tbody></table>
+        @else <div class="muted">Eğitim kaydı yok.</div> @endif
         <h2>Son ziyaretler</h2>
         @if(count($facility['visits']))
             <table><thead><tr><th>Ziyaret tarihi</th><th>Danışman</th><th>İşletme onayı</th><th>Not</th></tr></thead><tbody>
