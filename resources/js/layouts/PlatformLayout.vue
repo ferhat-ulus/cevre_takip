@@ -23,6 +23,7 @@ const isMobileMenuOpen = ref(false);
 const isActivePath = (href) => {
     const currentPath = page.url.split('?')[0].split('#')[0];
     if (href === '/teklif-takip') return currentPath === href || (currentPath.startsWith('/teklif-takip/') && currentPath !== '/teklif-takip/yeni');
+    if (href === '/tmgd-takip') return currentPath === href || (currentPath.startsWith(`${href}/`) && currentPath !== `${href}/gorsel-rapor`);
     if (['/atik-takip', '/teklif-takip/yeni'].includes(href)) return currentPath === href;
     return currentPath === href || currentPath.startsWith(`${href}/`);
 };
@@ -87,6 +88,7 @@ const toggleTheme = () => {
                 <div v-if="isTmgdPage" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">TMGD Takip</p>
                     <Link href="/tmgd-takip" title="Tesisler" :class="navItemClasses('/tmgd-takip')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-7h6v7" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Tesisler</span></Link>
+                    <Link href="/tmgd-takip/gorsel-rapor" title="Görsel Rapor" :class="navItemClasses('/tmgd-takip/gorsel-rapor')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Görsel Rapor</span></Link>
                 </div>
                 <div v-if="isModuleSelectionPage && user?.role === 'admin'" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Yönetim</p>
