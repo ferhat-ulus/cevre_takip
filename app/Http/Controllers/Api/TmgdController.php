@@ -8,6 +8,7 @@ use App\Models\ActivityLog;
 use App\Models\TmgdFacility;
 use App\Models\TmgdObligationEntry;
 use App\Models\TmgdTrainingRecord;
+use App\Models\TmgdTrainingRecordHistory;
 use App\Models\TmgdVisit;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -179,12 +180,20 @@ class TmgdController extends Controller
         $visits = $facility->visits()->with('advisor:id,name')->orderByDesc('visited_at')->get()->map(fn (TmgdVisit $visit) => $this->serializeVisit($visit, $today));
         $trainings = $facility->trainings()->with('creator:id,name')->orderByDesc('trained_at')->orderByDesc('id')->get()
             ->map(fn (TmgdTrainingRecord $training) => $this->serializeTraining($training, $today));
+        $trainingHistory = TmgdTrainingRecordHistory::query()->where('facility_id', $facility->id)
+            ->with('actor:id,name')->orderByDesc('created_at')->get()
+            ->map(fn (TmgdTrainingRecordHistory $history) => [
+                'id' => $history->id, 'training_record_id' => $history->training_record_id,
+                'action' => $history->action, 'before' => $history->before, 'after' => $history->after,
+                'actor' => $history->actor?->name, 'created_at' => $history->created_at?->toIso8601String(),
+            ]);
         return Inertia::render('TmgdTesis', [
             'facility' => ['id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
                 'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id,
                 'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
                 'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
-            'obligations' => $obligations, 'trainings' => $trainings, 'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
+            'obligations' => $obligations, 'trainings' => $trainings, 'trainingHistory' => $trainingHistory,
+            'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
             'selectedYear' => $year, 'years' => $years,
             'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
                 ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
@@ -300,8 +309,67 @@ class TmgdController extends Controller
             'trained_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
-        $training = $facility->trainings()->create([...$values, 'created_by' => $request->user()->id]);
+        $training = DB::transaction(function () use ($facility, $values, $request) {
+            $training = $facility->trainings()->create([...$values, 'created_by' => $request->user()->id]);
+            TmgdTrainingRecordHistory::create([
+                'facility_id' => $facility->id, 'training_record_id' => $training->id,
+                'user_id' => $request->user()->id, 'action' => 'created',
+                'before' => null, 'after' => $this->trainingSnapshot($training),
+            ]);
+            return $training;
+        });
         return response()->json(['ok' => true, 'id' => $training->id]);
+    }
+
+    public function updateTraining(Request $request, TmgdFacility $facility, TmgdTrainingRecord $training)
+    {
+        $this->authorizeFacility($request->user(), $facility, true);
+        abort_unless($training->facility_id === $facility->id, 404);
+        $values = $request->validate([
+            'training_type' => ['required', 'in:adr_basic,adr_specialty'],
+            'trained_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $changed = DB::transaction(function () use ($facility, $training, $values, $request) {
+            $locked = TmgdTrainingRecord::query()->where('facility_id', $facility->id)->lockForUpdate()->findOrFail($training->id);
+            abort_if($locked->training_type === 'legacy', 422, 'Türü belirtilmeyen eski eğitim kaydı düzenlenemez.');
+            $before = $this->trainingSnapshot($locked);
+            $locked->update($values);
+            $after = $this->trainingSnapshot($locked->refresh());
+            if ($before === $after) return false;
+            TmgdTrainingRecordHistory::create([
+                'facility_id' => $facility->id, 'training_record_id' => $locked->id,
+                'user_id' => $request->user()->id, 'action' => 'updated', 'before' => $before, 'after' => $after,
+            ]);
+            return true;
+        });
+        return response()->json(['ok' => true, 'changed' => $changed]);
+    }
+
+    public function deleteTraining(Request $request, TmgdFacility $facility, TmgdTrainingRecord $training)
+    {
+        $this->authorizeFacility($request->user(), $facility, true);
+        abort_unless($training->facility_id === $facility->id, 404);
+        DB::transaction(function () use ($facility, $training, $request) {
+            $locked = TmgdTrainingRecord::query()->where('facility_id', $facility->id)->lockForUpdate()->findOrFail($training->id);
+            abort_if($locked->training_type === 'legacy', 422, 'Türü belirtilmeyen eski eğitim kaydı silinemez.');
+            TmgdTrainingRecordHistory::create([
+                'facility_id' => $facility->id, 'training_record_id' => $locked->id,
+                'user_id' => $request->user()->id, 'action' => 'deleted',
+                'before' => $this->trainingSnapshot($locked), 'after' => null,
+            ]);
+            $locked->delete();
+        });
+        return response()->json(['ok' => true]);
+    }
+
+    private function trainingSnapshot(TmgdTrainingRecord $training): array
+    {
+        return [
+            'training_type' => $training->training_type,
+            'trained_at' => $training->trained_at?->format('Y-m-d'),
+            'note' => $training->note,
+        ];
     }
 
     public function visualReport(Request $request)

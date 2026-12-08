@@ -4,7 +4,7 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-const props = defineProps({ facility: Object, obligations: Array, trainings: Array, visits: Array, isCoordinator: Boolean, selectedYear: Number, years: Array, consultants: Array });
+const props = defineProps({ facility: Object, obligations: Array, trainings: Array, trainingHistory: Array, visits: Array, isCoordinator: Boolean, selectedYear: Number, years: Array, consultants: Array });
 const entries = ref(Object.fromEntries(props.obligations.map(item => [item.key, { state: item.state || '', record_date: item.record_date || '', approved_at: item.approved_at || '', note: item.note || '' }])));
 const saving = ref(false);
 const notice = ref('');
@@ -12,6 +12,8 @@ const error = ref('');
 const visitForm = ref({ visited_at: '', visit_note: '' });
 const trainingForm = ref({ training_type: 'adr_basic', trained_at: '', note: '' });
 const trainingSaving = ref(false);
+const editingTrainingId = ref(null);
+const trainingEdit = ref({ training_type: '', trained_at: '', note: '' });
 const facilityForm = ref({ name: props.facility.name, address: props.facility.address || '', consultant_user_id: props.facility.consultant_user_id || '', consultant_change_reason: '' });
 const engagement = ref({ contract_date: props.facility.contract_date || '', started_at: props.facility.started_at || '', ended_at: props.facility.ended_at || '' });
 const savingEngagement = ref(false);
@@ -51,8 +53,43 @@ async function addTraining() {
         await send(`/api/tmgd/tesisler/${props.facility.id}/egitimler`, 'POST', trainingForm.value);
         trainingForm.value = { training_type: trainingForm.value.training_type, trained_at: '', note: '' };
         notice.value = 'Eğitim kaydı eklendi. Bu eğitim türü için iki yıllık yenileme süresi kaydedildi.';
-        router.reload({ only: ['trainings'] });
+        router.reload({ only: ['trainings', 'trainingHistory'] });
     } catch (e) { error.value = e.message; } finally { trainingSaving.value = false; }
+}
+function beginTrainingEdit(training) {
+    editingTrainingId.value = training.id;
+    trainingEdit.value = { training_type: training.training_type, trained_at: training.trained_at, note: training.note || '' };
+}
+async function saveTrainingEdit(training) {
+    trainingSaving.value = true; error.value = ''; notice.value = '';
+    try {
+        const result = await send(`/api/tmgd/tesisler/${props.facility.id}/egitimler/${training.id}`, 'PATCH', trainingEdit.value);
+        editingTrainingId.value = null;
+        notice.value = result.changed ? 'Eğitim kaydı güncellendi; işlem geçmişine eklendi.' : 'Bilgilerde değişiklik olmadığı için kayıt güncellenmedi.';
+        router.reload({ only: ['trainings', 'trainingHistory'] });
+    } catch (e) { error.value = e.message; } finally { trainingSaving.value = false; }
+}
+async function deleteTraining(training) {
+    if (!window.confirm(`${training.label} (${dateLabel(training.trained_at)}) kaydı silinsin mi? Silme işlemi geçmişte saklanacaktır.`)) return;
+    trainingSaving.value = true; error.value = ''; notice.value = '';
+    try {
+        await send(`/api/tmgd/tesisler/${props.facility.id}/egitimler/${training.id}`, 'DELETE', {});
+        notice.value = 'Eğitim kaydı silindi; silme işlemi geçmişe kaydedildi.';
+        router.reload({ only: ['trainings', 'trainingHistory'] });
+    } catch (e) { error.value = e.message; } finally { trainingSaving.value = false; }
+}
+const trainingTypeLabel = value => ({ adr_basic: 'ADR Temel Eğitimi', adr_specialty: 'ADR Uzmanlık Eğitimi', legacy: 'Türü belirtilmemiş eski eğitim kaydı' }[value] || value || '—');
+const trainingActionLabel = value => ({ created: 'Eğitim eklendi', updated: 'Eğitim düzenlendi', deleted: 'Eğitim silindi' }[value] || value);
+const trainingDateTime = value => value ? new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—';
+function historyChanges(history) {
+    const fields = [
+        ['training_type', 'Eğitim'], ['trained_at', 'Eğitim tarihi'], ['note', 'Not'],
+    ];
+    return fields.filter(([key]) => history.before?.[key] !== history.after?.[key]).map(([key, label]) => ({
+        label,
+        before: key === 'training_type' ? trainingTypeLabel(history.before?.[key]) : key === 'trained_at' ? dateLabel(history.before?.[key]) : (history.before?.[key] || '—'),
+        after: key === 'training_type' ? trainingTypeLabel(history.after?.[key]) : key === 'trained_at' ? dateLabel(history.after?.[key]) : (history.after?.[key] || '—'),
+    }));
 }
 function visitEdit(visit) { if (!confirmationEdits.value[visit.id]) confirmationEdits.value[visit.id] = { confirmation_status: visit.confirmation_status === 'overdue' ? 'pending' : visit.confirmation_status, confirming_contact: visit.confirming_contact || '', confirmation_note: visit.confirmation_note || '' }; return confirmationEdits.value[visit.id]; }
 async function saveVisit(visit) {
@@ -61,6 +98,12 @@ async function saveVisit(visit) {
     catch (e) { error.value = e.message; }
 }
 const dateLabel = value => value ? new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium' }).format(new Date(`${value}T12:00:00`)) : '—';
+const trainingDueDate = value => {
+    if (!value) return '—';
+    const due = new Date(`${value}T12:00:00`);
+    due.setFullYear(due.getFullYear() + 2);
+    return dateLabel(due.toISOString().slice(0, 10));
+};
 </script>
 
 <template>
@@ -77,7 +120,8 @@ const dateLabel = value => value ? new Intl.DateTimeFormat('tr-TR', { dateStyle:
         </section>
         <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]"><div><h2 class="font-bold text-slate-900 dark:text-white">Eğitim kayıtları</h2><p class="mt-1 text-xs text-slate-500">ADR Temel ve ADR Uzmanlık eğitimlerini sınırsız sayıda ekleyin. Her kayıt için yenileme tarihi, verildiği tarihten iki yıl sonrası olarak izlenir.</p></div>
             <form class="mt-4 grid gap-2 sm:grid-cols-[1.2fr_180px_1fr_auto]" @submit.prevent="addTraining"><select v-model="trainingForm.training_type" required class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"><option value="adr_basic">ADR Temel Eğitimi</option><option value="adr_specialty">ADR Uzmanlık Eğitimi</option></select><input v-model="trainingForm.trained_at" required type="date" :max="new Date().toISOString().slice(0,10)" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"><input v-model="trainingForm.note" maxlength="1000" placeholder="Not (isteğe bağlı)" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"><button :disabled="trainingSaving" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{{ trainingSaving ? 'Kaydediliyor…' : 'Eğitim ekle' }}</button></form>
-            <div v-if="trainings?.length" class="mt-4 overflow-x-auto"><table class="w-full min-w-[620px] text-left text-sm"><thead class="text-xs uppercase text-slate-500"><tr><th class="py-2 pr-3">Eğitim</th><th class="py-2 pr-3">Verildiği tarih</th><th class="py-2 pr-3">Yenileme tarihi</th><th class="py-2 pr-3">Durum</th><th class="py-2">Not</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-700"><tr v-for="training in trainings" :key="training.id"><td class="py-2 pr-3 font-semibold dark:text-white">{{ training.label }}</td><td class="py-2 pr-3">{{ dateLabel(training.trained_at) }}</td><td class="py-2 pr-3">{{ dateLabel(training.due_date) }}</td><td class="py-2 pr-3"><span :class="['rounded-full px-2 py-1 text-xs font-semibold', statusClass(training.status)]">{{ statusText(training.status) }}</span></td><td class="py-2 text-slate-500">{{ training.note || '—' }}<span v-if="training.created_by" class="block text-[11px]">Kaydeden: {{ training.created_by }}</span></td></tr></tbody></table></div><p v-else class="mt-4 text-sm text-slate-500">Henüz eğitim kaydı yok.</p>
+            <div v-if="trainings?.length" class="mt-4 overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="text-xs uppercase text-slate-500"><tr><th class="py-2 pr-3">Eğitim</th><th class="py-2 pr-3">Verildiği tarih</th><th class="py-2 pr-3">Yenileme tarihi</th><th class="py-2 pr-3">Durum</th><th class="py-2 pr-3">Not</th><th class="py-2">İşlemler</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-700"><tr v-for="training in trainings" :key="training.id"><template v-if="editingTrainingId === training.id"><td class="min-w-48 py-2 pr-3"><select v-model="trainingEdit.training_type" class="w-full rounded-lg border px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"><option value="adr_basic">ADR Temel Eğitimi</option><option value="adr_specialty">ADR Uzmanlık Eğitimi</option></select></td><td class="py-2 pr-3"><input v-model="trainingEdit.trained_at" required type="date" :max="new Date().toISOString().slice(0,10)" class="rounded-lg border px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"></td><td class="py-2 pr-3">{{ trainingDueDate(trainingEdit.trained_at) }}</td><td class="py-2 pr-3">Güncelleme sonrası hesaplanır</td><td class="py-2 pr-3"><input v-model="trainingEdit.note" maxlength="1000" class="w-40 rounded-lg border px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800" placeholder="Not"></td><td class="space-x-1 py-2"><button :disabled="trainingSaving" class="rounded bg-indigo-600 px-2 py-1 text-xs font-semibold text-white" @click="saveTrainingEdit(training)">Kaydet</button><button class="rounded border px-2 py-1 text-xs" @click="editingTrainingId = null">Vazgeç</button></td></template><template v-else><td class="py-2 pr-3 font-semibold dark:text-white">{{ training.label }}</td><td class="py-2 pr-3">{{ dateLabel(training.trained_at) }}</td><td class="py-2 pr-3">{{ dateLabel(training.due_date) }}</td><td class="py-2 pr-3"><span :class="['rounded-full px-2 py-1 text-xs font-semibold', statusClass(training.status)]">{{ statusText(training.status) }}</span></td><td class="py-2 pr-3 text-slate-500">{{ training.note || '—' }}<span v-if="training.created_by" class="block text-[11px]">Kaydeden: {{ training.created_by }}</span></td><td class="py-2"><template v-if="training.training_type !== 'legacy'"><div class="flex gap-1"><button class="rounded border border-slate-300 px-2 py-1 text-xs font-semibold dark:border-slate-600" @click="beginTrainingEdit(training)">Düzenle</button><button :disabled="trainingSaving" class="rounded border border-rose-300 px-2 py-1 text-xs font-semibold text-rose-700 dark:border-rose-700 dark:text-rose-300" @click="deleteTraining(training)">Sil</button></div></template><span v-else class="text-xs text-slate-400" title="Eski kayıtta eğitim türü bilinmediği için işlem yapılamaz.">Eski kayıt</span></td></template></tr></tbody></table></div><p v-else class="mt-4 text-sm text-slate-500">Henüz eğitim kaydı yok.</p>
+            <details class="mt-4 rounded-lg border border-slate-200 dark:border-slate-700"><summary class="cursor-pointer px-3 py-2 text-sm font-semibold dark:text-slate-200">İşlem geçmişi ({{ trainingHistory?.length || 0 }})</summary><div v-if="trainingHistory?.length" class="divide-y divide-slate-100 px-3 dark:divide-slate-700"><article v-for="history in trainingHistory" :key="history.id" class="py-3"><div class="flex flex-wrap justify-between gap-2"><p class="text-sm font-semibold dark:text-white">{{ trainingActionLabel(history.action) }} <span class="font-normal text-slate-500">· {{ history.actor || 'Kullanıcı hesabı kapalı' }}</span></p><time class="text-xs text-slate-500">{{ trainingDateTime(history.created_at) }}</time></div><div v-if="historyChanges(history).length" class="mt-1 space-y-1 text-xs text-slate-600 dark:text-slate-300"><p v-for="change in historyChanges(history)" :key="change.label"><span class="font-semibold">{{ change.label }}:</span> <template v-if="history.action === 'created'">{{ change.after }}</template><template v-else-if="history.action === 'deleted'">{{ change.before }} · silindi</template><template v-else>{{ change.before }} → {{ change.after }}</template></p></div></article></div><p v-else class="px-3 pb-3 text-xs text-slate-500">Henüz eğitim işlemi kaydedilmemiş.</p></details>
         </section>
         <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]"><h2 class="font-bold text-slate-900 dark:text-white">Gerçekleşen ziyaretler</h2><p class="mt-1 text-xs text-slate-500">Ziyareti gerçekleştiği tarihte kaydedin. İşletme yetkilisi onayı için 15 gün süre tanınır.</p><form class="mt-4 grid gap-2 sm:grid-cols-[220px_1fr_auto]" @submit.prevent="addVisit"><input v-model="visitForm.visited_at" required type="date" :max="new Date().toISOString().slice(0,10)" class="rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"><input v-model="visitForm.visit_note" maxlength="1000" placeholder="Ziyaret notu (isteğe bağlı)" class="rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"><button class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white">Ziyareti ekle</button></form>
             <div v-if="visits.length" class="mt-4 space-y-3"><article v-for="visit in visits" :key="visit.id" class="rounded-lg border border-slate-200 p-3 dark:border-slate-700"><div class="flex flex-wrap justify-between gap-2"><div><p class="text-sm font-semibold dark:text-white">{{ dateLabel(visit.visited_at) }} <span class="font-normal text-slate-500">· {{ visit.advisor || 'Danışman' }}</span></p><p class="mt-1 text-xs text-slate-500">Onay son günü: {{ dateLabel(visit.confirmation_due) }} <span v-if="visit.visit_note">· {{ visit.visit_note }}</span></p></div><span :class="['h-fit rounded-full px-2 py-1 text-[11px] font-semibold', statusClass(visit.confirmation_status)]">{{ statusText(visit.confirmation_status) }}</span></div><div class="mt-3 grid gap-2 sm:grid-cols-3"><select v-model="visitEdit(visit).confirmation_status" class="rounded-lg border px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"><option value="pending">Onay bekliyor</option><option value="confirmed">İşletme onayladı</option><option value="not_confirmed">Onay alınamadı / itiraz</option></select><input v-if="visitEdit(visit).confirmation_status === 'confirmed'" v-model="visitEdit(visit).confirming_contact" placeholder="Onay veren yetkili" class="rounded-lg border px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"><input v-if="visitEdit(visit).confirmation_status === 'not_confirmed'" v-model="visitEdit(visit).confirmation_note" placeholder="Açıklama" class="rounded-lg border px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"><button class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-600" @click="saveVisit(visit)">Onay durumunu kaydet</button></div><p v-if="visit.confirmation_date" class="mt-2 text-xs text-emerald-700 dark:text-emerald-300">{{ dateLabel(visit.confirmation_date) }} tarihinde {{ visit.confirming_contact }} tarafından onaylandı.</p><p v-if="visit.confirmation_note" class="mt-2 text-xs text-slate-500">Açıklama: {{ visit.confirmation_note }}</p></article></div><p v-else class="mt-4 text-sm text-slate-500">Henüz ziyaret kaydı yok.</p>
