@@ -1,0 +1,290 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AccountingFirmTopics;
+use App\Models\AccountingPayment;
+use App\Models\AccountingReceivable;
+use App\Models\AccountingTopicSyncRequest;
+use App\Models\Firm;
+use App\Models\FirmLog;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+
+class AccountingController extends Controller
+{
+    public function index(Request $request)
+    {
+        $period = $request->query('period', now('Europe/Istanbul')->format('Y-m'));
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period)) $period = now('Europe/Istanbul')->format('Y-m');
+        $periodDate = $period.'-01';
+
+        $firms = Firm::query()->orderBy('id')->get(['id', 'data'])
+            ->filter(fn (Firm $firm) => ($firm->data['status'] ?? 'aktif') === 'aktif')
+            ->values();
+        foreach ($firms as $firm) {
+            $profile = $firm->data['profile'] ?? [];
+            AccountingFirmTopics::query()->firstOrCreate(
+                ['firm_id' => $firm->id],
+                [
+                    'permit_topic_keys' => array_values($profile['permitTopicKeys'] ?? []),
+                    'license_topic_keys' => array_values($profile['licenseTopicKeys'] ?? []),
+                    'approved_at' => now(),
+                ],
+            );
+        }
+
+        $receivables = AccountingReceivable::query()->with('payments')
+            ->whereDate('period_month', $periodDate)->orderBy('due_date')->orderBy('firm_id')->get();
+        $firmIds = $firms->pluck('id')->merge($receivables->pluck('firm_id'))->unique()->values();
+        $firmNames = Firm::query()->whereIn('id', $firmIds)->get(['id', 'data'])
+            ->mapWithKeys(fn (Firm $firm) => [$firm->id => $firm->data['name'] ?? 'İsimsiz tesis']);
+        $topicProfiles = AccountingFirmTopics::query()->whereIn('firm_id', $firmIds)->get()->keyBy('firm_id');
+        $incoming = AccountingTopicSyncRequest::query()->with(['requester:id,name', 'decider:id,name'])
+            ->where('target_module', 'accounting')->where('status', 'pending')->latest()->get();
+        $outgoing = AccountingTopicSyncRequest::query()->with(['requester:id,name', 'decider:id,name'])
+            ->where('source_module', 'accounting')->where('target_module', 'environment')
+            ->where('status', 'pending')->latest()->get();
+        $recentTopicRequests = AccountingTopicSyncRequest::query()->with(['requester:id,name', 'decider:id,name'])
+            ->whereIn('status', ['accepted', 'rejected'])->latest('decided_at')->limit(10)->get();
+
+        $catalog = config('environment_permit_catalog');
+        $topicOptions = static fn (array $items) => collect($items)->map(fn ($item) => ['key' => $item['key'], 'label' => $item['label']])->values();
+        $today = now('Europe/Istanbul')->toDateString();
+        $rows = $receivables->map(function (AccountingReceivable $record) use ($firmNames, $today) {
+            $paidNet = round((float) $record->payments->sum('net_amount'), 2);
+            $net = (float) $record->net_amount;
+            $vat = (float) $record->vat_rate;
+            return [
+                'id' => $record->id,
+                'firm_id' => $record->firm_id,
+                'firm_name' => $firmNames[$record->firm_id] ?? 'Silinmiş tesis',
+                'period_month' => $record->period_month?->format('Y-m'),
+                'due_date' => $record->due_date?->format('Y-m-d'),
+                'net_amount' => round($net, 2),
+                'vat_rate' => $vat,
+                'vat_amount' => round($net * $vat / 100, 2),
+                'gross_amount' => round($net * (100 + $vat) / 100, 2),
+                'paid_net' => $paidNet,
+                'remaining_net' => max(0, round($net - $paidNet, 2)),
+                'status' => $paidNet >= $net ? 'paid' : ($paidNet > 0 ? 'partial' : ($record->due_date?->format('Y-m-d') < $today ? 'overdue' : 'open')),
+                'invoice_issued' => $record->invoice_issued,
+                'invoice_number' => $record->invoice_number,
+                'invoice_date' => $record->invoice_date?->format('Y-m-d'),
+                'note' => $record->note,
+                'payments' => $record->payments->map(fn (AccountingPayment $payment) => [
+                    'id' => $payment->id,
+                    'paid_on' => $payment->paid_on?->format('Y-m-d'),
+                    'net_amount' => (float) $payment->net_amount,
+                    'vat_amount' => round((float) $payment->net_amount * $vat / 100, 2),
+                    'gross_amount' => round((float) $payment->net_amount * (100 + $vat) / 100, 2),
+                    'reference' => $payment->reference,
+                    'note' => $payment->note,
+                ])->values(),
+            ];
+        })->values();
+
+        $topicLabels = collect($catalog['permits'] ?? [])->merge($catalog['licenses'] ?? [])->keyBy('key')->map(fn ($item) => $item['label']);
+        $serializeRequest = fn (AccountingTopicSyncRequest $sync) => [
+            'id' => $sync->id,
+            'firm_id' => $sync->firm_id,
+            'firm_name' => $firmNames[$sync->firm_id] ?? 'Silinmiş tesis',
+            'source_module' => $sync->source_module,
+            'before_topics' => $sync->before_topics,
+            'proposed_topics' => $sync->proposed_topics,
+            'requested_by' => $sync->requester?->name ?? 'Bilinmiyor',
+            'created_at' => $sync->created_at?->toIso8601String(),
+            'status' => $sync->status,
+            'decided_by' => $sync->decider?->name,
+            'decided_at' => $sync->decided_at?->toIso8601String(),
+            'decision_note' => $sync->decision_note,
+            'can_decide' => $sync->target_module === 'accounting' || $request->user()->role === 'admin',
+        ];
+
+        return Inertia::render('Muhasebe', [
+            'period' => $period,
+            'firms' => $firms->map(fn (Firm $firm) => [
+                'id' => $firm->id,
+                'name' => $firm->data['name'] ?? 'İsimsiz tesis',
+                'topics' => [
+                    'permit_topic_keys' => $topicProfiles[$firm->id]?->permit_topic_keys ?? [],
+                    'license_topic_keys' => $topicProfiles[$firm->id]?->license_topic_keys ?? [],
+                ],
+            ])->values(),
+            'receivables' => $rows,
+            'incomingTopicRequests' => $incoming->map($serializeRequest)->values(),
+            'outgoingTopicRequests' => $outgoing->map($serializeRequest)->values(),
+            'recentTopicRequests' => $recentTopicRequests->map($serializeRequest)->values(),
+            'topicLabels' => $topicLabels->all(),
+            'permitTopics' => $topicOptions($catalog['permits'] ?? []),
+            'licenseTopics' => $topicOptions($catalog['licenses'] ?? []),
+            'summary' => [
+                'expected_net' => round((float) $rows->sum('net_amount'), 2),
+                'collected_net' => round((float) $rows->sum('paid_net'), 2),
+                'remaining_net' => round((float) $rows->sum('remaining_net'), 2),
+                'vat_rate' => 20,
+            ],
+            'isAdmin' => $request->user()->role === 'admin',
+        ]);
+    }
+
+    public function storeReceivable(Request $request)
+    {
+        $values = $request->validate([
+            'firm_id' => ['required', 'string', 'exists:firms,id'],
+            'period_month' => ['required', 'date_format:Y-m'],
+            'due_date' => ['required', 'date_format:Y-m-d'],
+            'net_amount' => ['required', 'numeric', 'min:0.01', 'max:999999999999.99'],
+            'invoice_issued' => ['required', 'boolean'],
+            'invoice_number' => ['nullable', 'string', 'max:100', 'required_if:invoice_issued,true'],
+            'invoice_date' => ['nullable', 'date_format:Y-m-d', 'required_if:invoice_issued,true'],
+            'note' => ['nullable', 'string', 'max:3000'],
+        ]);
+        $firm = Firm::findOrFail($values['firm_id']);
+        if (($firm->data['status'] ?? 'aktif') !== 'aktif') throw ValidationException::withMessages(['firm_id' => 'Arşivdeki tesis için yeni muhasebe dönemi açılamaz.']);
+        $topics = AccountingFirmTopics::query()->firstOrCreate(
+            ['firm_id' => $firm->id],
+            ['permit_topic_keys' => $firm->data['profile']['permitTopicKeys'] ?? [], 'license_topic_keys' => $firm->data['profile']['licenseTopicKeys'] ?? [], 'approved_at' => now()],
+        );
+        try {
+            AccountingReceivable::create([
+                'firm_id' => $firm->id,
+                'period_month' => $values['period_month'].'-01',
+                'due_date' => $values['due_date'],
+                'net_amount' => round((float) $values['net_amount'], 2),
+                'vat_rate' => 20,
+                'invoice_issued' => $values['invoice_issued'],
+                'invoice_number' => $values['invoice_issued'] ? ($values['invoice_number'] ?? null) : null,
+                'invoice_date' => $values['invoice_issued'] ? ($values['invoice_date'] ?? null) : null,
+                'tariff_snapshot' => [
+                    'permit_topic_keys' => $topics->permit_topic_keys ?? [],
+                    'license_topic_keys' => $topics->license_topic_keys ?? [],
+                    'snapshot_at' => now()->toIso8601String(),
+                ],
+                'note' => $values['note'] ?? null,
+                'created_by' => $request->user()->id,
+            ]);
+        } catch (\Illuminate\Database\QueryException $exception) {
+            if (str_contains(strtolower($exception->getMessage()), 'unique')) {
+                throw ValidationException::withMessages(['firm_id' => 'Bu tesis için seçilen ayda kayıt zaten var.']);
+            }
+            throw $exception;
+        }
+
+        return redirect()->route('accounting.index', ['period' => $values['period_month']])->with('success', 'Aylık vade kaydı oluşturuldu.');
+    }
+
+    public function storePayment(Request $request, AccountingReceivable $receivable)
+    {
+        $values = $request->validate([
+            'paid_on' => ['required', 'date_format:Y-m-d'],
+            'net_amount' => ['required', 'numeric', 'min:0.01', 'max:999999999999.99'],
+            'reference' => ['nullable', 'string', 'max:150'],
+            'note' => ['nullable', 'string', 'max:2000'],
+        ]);
+        DB::transaction(function () use ($request, $receivable, $values) {
+            $locked = AccountingReceivable::query()->lockForUpdate()->findOrFail($receivable->id);
+            $paid = (float) $locked->payments()->sum('net_amount');
+            if (round($paid + (float) $values['net_amount'], 2) > (float) $locked->net_amount + 0.001) {
+                throw ValidationException::withMessages(['net_amount' => 'Tahsilat, kalan KDV hariç tutarı aşamaz.']);
+            }
+            $locked->payments()->create([...$values, 'net_amount' => round((float) $values['net_amount'], 2), 'created_by' => $request->user()->id]);
+        });
+
+        return redirect()->route('accounting.index', ['period' => $receivable->period_month->format('Y-m')])->with('success', 'Tahsilat kaydedildi.');
+    }
+
+    public function proposeTopics(Request $request)
+    {
+        $permitKeys = array_column(config('environment_permit_catalog.permits'), 'key');
+        $licenseKeys = array_column(config('environment_permit_catalog.licenses'), 'key');
+        $values = $request->validate([
+            'firm_id' => ['required', 'string', 'exists:firms,id'],
+            'permit_topic_keys' => ['required', 'array', 'max:20'],
+            'permit_topic_keys.*' => ['string', 'distinct', Rule::in($permitKeys)],
+            'license_topic_keys' => ['required', 'array', 'max:100'],
+            'license_topic_keys.*' => ['string', 'distinct', Rule::in($licenseKeys)],
+        ]);
+        $firm = Firm::findOrFail($values['firm_id']);
+        $profile = $firm->data['profile'] ?? [];
+        $topics = AccountingFirmTopics::query()->firstOrCreate(
+            ['firm_id' => $firm->id],
+            ['permit_topic_keys' => $profile['permitTopicKeys'] ?? [], 'license_topic_keys' => $profile['licenseTopicKeys'] ?? [], 'approved_at' => now()],
+        );
+        $proposed = ['permit_topic_keys' => array_values($values['permit_topic_keys']), 'license_topic_keys' => array_values($values['license_topic_keys'])];
+        $before = ['permit_topic_keys' => $topics->permit_topic_keys ?? [], 'license_topic_keys' => $topics->license_topic_keys ?? []];
+        if ($proposed === $before) throw ValidationException::withMessages(['permit_topic_keys' => 'Seçimlerde değişiklik yok.']);
+        $this->ensureNoPendingRequest($firm->id);
+        AccountingTopicSyncRequest::create([
+            'firm_id' => $firm->id, 'source_module' => 'accounting', 'target_module' => 'environment',
+            'before_topics' => $before, 'proposed_topics' => $proposed, 'requested_by' => $request->user()->id,
+        ]);
+
+        return redirect()->route('accounting.index')->with('success', 'Konu değişikliği Çevre Takip onayına gönderildi.');
+    }
+
+    public function decideTopicRequest(Request $request, AccountingTopicSyncRequest $syncRequest, string $decision)
+    {
+        abort_unless(in_array($decision, ['accept', 'reject'], true), 404);
+        $values = $request->validate(['decision_note' => [$decision === 'reject' ? 'required' : 'nullable', 'string', 'max:2000']]);
+        $isAdmin = $request->user()->role === 'admin';
+        if ($syncRequest->target_module === 'environment' && !$isAdmin) abort(403, 'Çevre Takip hedefli konu talebini yalnızca yönetici karara bağlayabilir.');
+        abort_unless($syncRequest->status === 'pending', 409, 'Bu konu talebi daha önce sonuçlandırılmış.');
+
+        DB::transaction(function () use ($request, $syncRequest, $decision, $values) {
+            $locked = AccountingTopicSyncRequest::query()->lockForUpdate()->findOrFail($syncRequest->id);
+            abort_unless($locked->status === 'pending', 409, 'Bu konu talebi daha önce sonuçlandırılmış.');
+            $snapshot = AccountingFirmTopics::query()->firstOrCreate(
+                ['firm_id' => $locked->firm_id],
+                ['permit_topic_keys' => [], 'license_topic_keys' => [], 'approved_at' => now()],
+            );
+            $current = ['permit_topic_keys' => $snapshot->permit_topic_keys ?? [], 'license_topic_keys' => $snapshot->license_topic_keys ?? []];
+            if ($decision === 'accept' && $current !== $locked->before_topics) {
+                throw ValidationException::withMessages(['decision_note' => 'Tesisin onaylı konu listesi bu talep oluşturulduktan sonra değişmiş. Güncel listeyle yeni bir talep oluşturulmalı.']);
+            }
+
+            if ($decision === 'accept') {
+                if ($locked->target_module === 'environment') {
+                    $firm = Firm::query()->lockForUpdate()->findOrFail($locked->firm_id);
+                    $data = $firm->data;
+                    $data['profile'] = array_merge($data['profile'] ?? [], $locked->proposed_topics);
+                    $data['updatedAt'] = now()->toDateTimeString();
+                    $data['updatedBy'] = $request->user()->name;
+                    $firm->data = $data;
+                    $firm->save();
+                    FirmLog::create([
+                        'firm_id' => $firm->id, 'user_id' => $request->user()->id,
+                        'action' => 'accounting_topics_approved',
+                        'description' => 'Muhasebe modülünden gelen izin/lisans konusu değişikliği onaylandı ve tesis kaydına işlendi.',
+                    ]);
+                }
+                $snapshot->permit_topic_keys = $locked->proposed_topics['permit_topic_keys'] ?? [];
+                $snapshot->license_topic_keys = $locked->proposed_topics['license_topic_keys'] ?? [];
+                $snapshot->approved_at = now();
+                $snapshot->approved_by = $request->user()->id;
+                $snapshot->save();
+                $locked->status = 'accepted';
+            } else {
+                $locked->status = 'rejected';
+            }
+            $locked->decided_by = $request->user()->id;
+            $locked->decision_note = $values['decision_note'] ?? null;
+            $locked->decided_at = now();
+            $locked->save();
+        });
+
+        return redirect()->route('accounting.index')->with('success', $decision === 'accept' ? 'Konu değişikliği onaylandı.' : 'Konu değişikliği reddedildi.');
+    }
+
+    private function ensureNoPendingRequest(string $firmId): void
+    {
+        if (AccountingTopicSyncRequest::query()->where('firm_id', $firmId)->where('status', 'pending')->exists()) {
+            throw ValidationException::withMessages(['firm_id' => 'Bu tesis için sonuçlanmamış bir konu değişikliği var. Önce mevcut talep karara bağlanmalı.']);
+        }
+    }
+}

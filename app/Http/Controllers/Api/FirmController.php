@@ -9,6 +9,8 @@ use App\Models\Config;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\FirmLog;
+use App\Models\AccountingFirmTopics;
+use App\Models\AccountingTopicSyncRequest;
 use App\Services\ComplianceEngine;
 use Carbon\Carbon;
 use Inertia\Inertia;
@@ -254,6 +256,39 @@ class FirmController extends Controller
         if (isset($patch['sector'])) $data['sector'] = mb_strtoupper(trim($patch['sector']), 'UTF-8');
         if (array_key_exists('note', $patch)) $data['note'] = trim((string) $patch['note']);
         if (isset($patch['profile'])) $data['profile'] = array_merge($data['profile'] ?? [], $patch['profile']);
+
+        $changedTopicFields = array_intersect(array_keys($patch['profile'] ?? []), ['permitTopicKeys', 'licenseTopicKeys']);
+        if ($changedTopicFields) {
+            $beforeRow = AccountingFirmTopics::query()->firstOrCreate(
+                ['firm_id' => $firm->id],
+                [
+                    'permit_topic_keys' => $firm->data['profile']['permitTopicKeys'] ?? [],
+                    'license_topic_keys' => $firm->data['profile']['licenseTopicKeys'] ?? [],
+                    'approved_at' => now(),
+                ],
+            );
+            $beforeTopics = [
+                'permit_topic_keys' => $beforeRow->permit_topic_keys ?? [],
+                'license_topic_keys' => $beforeRow->license_topic_keys ?? [],
+            ];
+            $proposedTopics = [
+                'permit_topic_keys' => array_values($data['profile']['permitTopicKeys'] ?? []),
+                'license_topic_keys' => array_values($data['profile']['licenseTopicKeys'] ?? []),
+            ];
+            if ($proposedTopics !== $beforeTopics) {
+                if (AccountingTopicSyncRequest::query()->where('firm_id', $firm->id)->where('status', 'pending')->exists()) {
+                    return response()->json(['error' => 'Bu tesis için muhasebe onayında bir konu değişikliği var. Önce bu talep sonuçlandırılmalıdır.'], 409);
+                }
+                AccountingTopicSyncRequest::create([
+                    'firm_id' => $firm->id,
+                    'source_module' => 'environment',
+                    'target_module' => 'accounting',
+                    'before_topics' => $beforeTopics,
+                    'proposed_topics' => $proposedTopics,
+                    'requested_by' => $user->id,
+                ]);
+            }
+        }
         
         if ($hasConsultantPatch) {
             $newConsultantId = $patch['consultant_user_id'] ?: null;

@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureEnvironmentModuleSelected;
 use App\Http\Middleware\EnsureWasteModuleSelected;
 use App\Http\Middleware\EnsureOfferModuleSelected;
 use App\Http\Middleware\EnsureTmgdModuleSelected;
+use App\Http\Middleware\EnsureAccountingModuleSelected;
 use App\Models\AppModule;
 
 // CONTROLLER SINIFLARI
@@ -28,6 +29,7 @@ use App\Http\Controllers\Api\CalendarHolidayController;
 use App\Http\Controllers\Api\PersonalWorkPlanController;
 use App\Http\Controllers\Api\OfferController;
 use App\Http\Controllers\Api\TmgdController;
+use App\Http\Controllers\Api\AccountingController;
 
 // GİRİŞ VE ÇIKIŞ ROTALARI
 Route::get('/login', function () {
@@ -69,12 +71,13 @@ Route::middleware(['auth', 'session.current'])->group(function () {
             'modules' => $query->get()->map(fn (AppModule $module) => [
                 'name' => $module->name,
                 'description' => $module->description,
-                'available' => $module->is_active && in_array($module->key, ['environment', 'waste', 'offers', 'tmgd'], true),
+                'available' => $module->is_active && in_array($module->key, ['environment', 'waste', 'offers', 'tmgd', 'accounting'], true),
                 'href' => $module->is_active ? match ($module->key) {
                     'environment' => '/moduller/cevre-takip',
                     'waste' => '/moduller/atik-takip',
                     'offers' => '/moduller/teklif-takip',
                     'tmgd' => '/moduller/tmgd-takip',
+                    'accounting' => '/moduller/muhasebe',
                     default => null,
                 } : null,
             ])->values(),
@@ -108,6 +111,20 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         $request->session()->put('active_module', 'tmgd');
         return redirect()->route('tmgd.index');
     })->middleware('module.access:tmgd')->name('modules.select.tmgd');
+
+    Route::post('/moduller/muhasebe', function (Request $request) {
+        abort_unless(AppModule::where('key', 'accounting')->where('is_active', true)->exists(), 404);
+        $request->session()->put('active_module', 'accounting');
+        return redirect()->route('accounting.index');
+    })->middleware('module.access:accounting')->name('modules.select.accounting');
+
+    Route::middleware([EnsureAccountingModuleSelected::class, 'module.access:accounting'])->group(function () {
+        Route::get('/muhasebe', [AccountingController::class, 'index'])->name('accounting.index');
+        Route::post('/api/muhasebe/vadeler', [AccountingController::class, 'storeReceivable'])->middleware('module.write:accounting')->name('accounting.receivables.store');
+        Route::post('/api/muhasebe/vadeler/{receivable}/tahsilatlar', [AccountingController::class, 'storePayment'])->whereNumber('receivable')->middleware('module.write:accounting')->name('accounting.payments.store');
+        Route::post('/api/muhasebe/konu-degisikligi', [AccountingController::class, 'proposeTopics'])->middleware('module.write:accounting')->name('accounting.topics.propose');
+        Route::post('/api/muhasebe/konu-degisikligi/{syncRequest}/{decision}', [AccountingController::class, 'decideTopicRequest'])->whereNumber('syncRequest')->name('accounting.topics.decide');
+    });
 
     Route::middleware([EnsureTmgdModuleSelected::class, 'module.access:tmgd'])->group(function () {
         Route::get('/tmgd-takip', [TmgdController::class, 'index'])->name('tmgd.index');

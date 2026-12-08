@@ -4,6 +4,8 @@ namespace App\Http\Middleware;
 
 use Illuminate\Http\Request;
 use Inertia\Middleware;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -19,6 +21,17 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $moduleAccesses = $user?->moduleAccesses()->with('module:id,key')->get()
             ->mapWithKeys(fn ($access) => [$access->module->key => $access->role])->all() ?? [];
+        $accountingTopicApprovals = 0;
+        if ($user && Schema::hasTable('accounting_topic_sync_requests')) {
+            $pendingTopics = DB::table('accounting_topic_sync_requests')->where('status', 'pending');
+            if ($user->role === 'admin') {
+                $pendingTopics->whereIn('target_module', ['environment', 'accounting']);
+            } else {
+                $pendingTopics->where('target_module', 'accounting');
+            }
+            if ($user->role !== 'admin' && empty($moduleAccesses['accounting'])) $pendingTopics->whereRaw('1 = 0');
+            $accountingTopicApprovals = $pendingTopics->count();
+        }
 
         return array_merge(parent::share($request), [
             'auth' => [
@@ -39,6 +52,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'features' => [
                 'workPlanner' => (bool) config('work_planner.enabled'),
+                'accountingTopicApprovals' => $accountingTopicApprovals,
             ],
         ]);
     }

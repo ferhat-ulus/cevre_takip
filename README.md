@@ -1,6 +1,6 @@
 # Çevre Takip ve Atık Takip Portalı
 
-Ulus Çevre'nin çevre danışmanlığı yaptığı tesisleri, mevzuat yükümlülüklerini, ziyaret takvimini, atık taşıma kayıtlarını, teklif süreçlerini ve TMGD yükümlülüklerini takip etmek için kullanılan web uygulamasıdır. Uygulama **Çevre Takip**, **Atık Takip**, **Teklif Takip** ve **TMGD Takip** modüllerini ayrı çalışma alanları olarak sunar.
+Ulus Çevre'nin çevre danışmanlığı yaptığı tesisleri, mevzuat yükümlülüklerini, ziyaret takvimini, atık taşıma kayıtlarını, teklif süreçlerini, TMGD yükümlülüklerini ve muhasebe takibini yürütmek için kullanılan web uygulamasıdır. Uygulama **Çevre Takip**, **Atık Takip**, **Teklif Takip**, **TMGD Takip** ve **Muhasebe** modüllerini ayrı çalışma alanları olarak sunar.
 
 Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.md) dosyasına bakın.
 
@@ -48,6 +48,15 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Koordinatör, seçilen TMGD tesislerini gerekçe yazarak başka bir danışmana devredebilir; devir işlem geçmişine kaydedilir. Sistem yöneticisi TMGD koordinatörüyle aynı yönetim yetkilerine sahiptir.
 - TMGD PDF raporunda her tesis kendi sayfasında yer alır; yükümlülükler, notlar ve son ziyaretler gösterilir.
 
+### Muhasebe
+
+- Çevre Takip'teki aktif tesisler muhasebe ekranında listelenir; ortak veri olarak yalnızca çevre izin ve lisans belgesi konuları kullanılır. Vergi dairesi ve vergi numarası aktarılmaz.
+- İzin/lisans konu değişiklikleri iki modül arasında talep ve onayla eşitlenir. Onaylanmamış değerler muhasebe hesabına yansımaz; önceki ve önerilen seçimler, karar ve kullanıcı bilgileri talep kaydında tutulur.
+- Tesis ve hizmet ayı başına KDV hariç aylık vade tutarı, vade tarihi ve isteğe bağlı fatura bilgisi kaydedilebilir. Tahsilatlar kısmi girişleri destekler.
+- Tahsilat ve vade ekranlarında KDV hariç asıl tutarlar gösterilir; KDV ve KDV dâhil toplam %20 oran üzerinden ayrıca hesaplanır ve her vade kaydında oran saklanır.
+- Asgari tarife tutarı ile fiilî sözleşme tutarı ayrı tutulur. 2026 ve önceki dönemlerin tutarları korunur; yeni yönetmelik dönemi 1 Ocak 2027'den başlar. 2027 resmi tarife girdileri yayımlandıktan sonra dönem sürümü eklenir.
+- Muhasebe modülü varsayılan olarak yönetici erişimindedir. Çalışanlara erişim kullanıcı/modül yetkilerinden ayrıca verilebilir.
+
 ## Güncel iş akışları
 
 ### Tesis ve belge bilgileri
@@ -85,6 +94,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - **Grafikler ve raporlar:** Chart.js, Vue Chart.js ve PDF/görsel dışa aktarma araçları.
 
 Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır. Teklif kayıtları offers, fiyat değişiklik geçmişi offer_price_histories tablolarında tutulur; konu etiketleri config/offer_tags.php kataloğundan alınır. TMGD tesisi, yükümlülük kaydı ve gerçekleşen ziyaretler sırasıyla tmgd_facilities, tmgd_obligation_entries ve tmgd_visits tablolarında tutulur.
+Muhasebe vade kayıtları accounting_receivables ve accounting_payments tablolarında; onaylanmış izin/lisans konu kopyası accounting_firm_topics tablosunda; iki yönlü konu değişiklik talepleri accounting_topic_sync_requests tablosunda tutulur.
 
 Mevzuat yükümlülüklerinin hesaplanması app/Services/ComplianceEngine.php içindedir. Varsayılan ve dinamik yükümlülükleri birlikte almak için ComplianceEngine::getAll() kullanılmalıdır.
 

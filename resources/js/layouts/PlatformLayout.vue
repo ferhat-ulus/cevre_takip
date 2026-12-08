@@ -14,7 +14,8 @@ const isModuleSelectionPage = computed(() => page.url.split('?')[0] === '/modull
 const isWastePage = computed(() => page.url.startsWith('/atik-takip'));
 const isOfferPage = computed(() => page.url.startsWith('/teklif-takip'));
 const isTmgdPage = computed(() => page.url.startsWith('/tmgd-takip'));
-const pageTitle = computed(() => isModuleSelectionPage.value ? 'Modül Seçimi' : isWastePage.value ? 'Atık Takip' : isOfferPage.value ? 'Teklif Takip' : isTmgdPage.value ? 'TMGD Takip' : 'Kullanıcılar ve Erişimler');
+const isAccountingPage = computed(() => page.url.startsWith('/muhasebe'));
+const pageTitle = computed(() => isModuleSelectionPage.value ? 'Modül Seçimi' : isWastePage.value ? 'Atık Takip' : isOfferPage.value ? 'Teklif Takip' : isTmgdPage.value ? 'TMGD Takip' : isAccountingPage.value ? 'Muhasebe' : 'Kullanıcılar ve Erişimler');
 const pageDescription = computed(() => isModuleSelectionPage.value ? 'Çalışma alanınızı seçin' : 'Ortak sistem yönetimi');
 const isDark = ref(false);
 const isCollapsed = ref(false);
@@ -90,6 +91,10 @@ const toggleTheme = () => {
                     <Link href="/tmgd-takip" title="Tesisler" :class="navItemClasses('/tmgd-takip')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-7h6v7" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Tesisler</span></Link>
                     <Link href="/tmgd-takip/gorsel-rapor" title="Görsel Rapor" :class="navItemClasses('/tmgd-takip/gorsel-rapor')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Görsel Rapor</span></Link>
                 </div>
+                <div v-if="isAccountingPage" class="space-y-1">
+                    <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Muhasebe</p>
+                    <Link href="/muhasebe" title="Vade ve tahsilatlar" :class="navItemClasses('/muhasebe')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5h16v14H4zM8 9h8m-8 4h5M8 16h3" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Vade ve tahsilatlar</span></Link>
+                </div>
                 <div v-if="isModuleSelectionPage && user?.role === 'admin'" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Yönetim</p>
                     <Link href="/yonetim/kullanicilar" title="Kullanıcılar ve Erişimler" :class="['group flex min-h-9 items-center gap-3 rounded-lg px-3 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600', isCollapsed && !isMobileMenuOpen ? 'lg:justify-center lg:px-0' : '', page.url.startsWith('/yonetim/kullanicilar') ? 'bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white']" @click="isMobileMenuOpen = false">
@@ -124,6 +129,9 @@ const toggleTheme = () => {
                 </div>
 
                 <div class="flex items-center gap-2">
+                    <Link v-if="page.props.features?.accountingTopicApprovals" href="/moduller" class="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300">
+                        <span>{{ page.props.features.accountingTopicApprovals }} konu onayı</span>
+                    </Link>
                     <Link href="/moduller" aria-label="Modül seçimine dön" class="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-500 dark:hover:bg-brand-500/10 dark:hover:text-brand-300">
                         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>
                         <span class="hidden sm:inline">Modüller</span>
