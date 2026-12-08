@@ -33,7 +33,7 @@
 
 ## Aylık vade ve tahsilat
 
-- Her kayıt tesis, hizmet ayı, vade tarihi ve KDV hariç beklenen/anlaşılan tutarı içerir.
+- Her kayıt tesis, hizmet ayı, gün cinsinden vade süresi ve KDV hariç beklenen/anlaşılan tutarı içerir. Fatura kesim tarihi girildiğinde son ödeme tarihi otomatik hesaplanır; fatura kesilmediyse vade tarihi oluşmaz.
 - Fatura kesilmiş olma bilgisi, fatura numarası ve tarihi isteğe bağlıdır; muhasebe takibi fatura oluşturulmadan da yapılabilir.
 - Tahsilatlar tarih ve KDV hariç tutarla birden fazla parça halinde girilebilir. Not/açıklama isteğe bağlıdır.
 - Liste ve özetler beklenen, tahsil edilen ve kalan KDV hariç tutarı; yanında KDV ve KDV dâhil karşılığını gösterir. Ay, vade durumu ve tesis bazında süzme/sıralama bulunur.

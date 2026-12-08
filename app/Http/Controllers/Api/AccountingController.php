@@ -10,6 +10,7 @@ use App\Models\AccountingTopicSyncRequest;
 use App\Models\Firm;
 use App\Models\FirmLog;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -66,13 +67,14 @@ class AccountingController extends Controller
                 'firm_name' => $firmNames[$record->firm_id] ?? 'Silinmiş tesis',
                 'period_month' => $record->period_month?->format('Y-m'),
                 'due_date' => $record->due_date?->format('Y-m-d'),
+                'due_days' => $record->due_days === null ? null : (int) $record->due_days,
                 'net_amount' => round($net, 2),
                 'vat_rate' => $vat,
                 'vat_amount' => round($net * $vat / 100, 2),
                 'gross_amount' => round($net * (100 + $vat) / 100, 2),
                 'paid_net' => $paidNet,
                 'remaining_net' => max(0, round($net - $paidNet, 2)),
-                'status' => $paidNet >= $net ? 'paid' : ($paidNet > 0 ? 'partial' : ($record->due_date?->format('Y-m-d') < $today ? 'overdue' : 'open')),
+                'status' => $paidNet >= $net ? 'paid' : ($paidNet > 0 ? 'partial' : ($record->due_date && $record->due_date->format('Y-m-d') < $today ? 'overdue' : 'open')),
                 'invoice_issued' => $record->invoice_issued,
                 'invoice_number' => $record->invoice_number,
                 'invoice_date' => $record->invoice_date?->format('Y-m-d'),
@@ -138,7 +140,7 @@ class AccountingController extends Controller
         $values = $request->validate([
             'firm_id' => ['required', 'string', 'exists:firms,id'],
             'period_month' => ['required', 'date_format:Y-m'],
-            'due_date' => ['required', 'date_format:Y-m-d'],
+            'due_days' => ['required', 'integer', 'min:0', 'max:3650'],
             'net_amount' => ['required', 'numeric', 'min:0.01', 'max:999999999999.99'],
             'invoice_issued' => ['required', 'boolean'],
             'invoice_number' => ['nullable', 'string', 'max:100', 'required_if:invoice_issued,true'],
@@ -155,7 +157,10 @@ class AccountingController extends Controller
             AccountingReceivable::create([
                 'firm_id' => $firm->id,
                 'period_month' => $values['period_month'].'-01',
-                'due_date' => $values['due_date'],
+                'due_days' => $values['due_days'],
+                'due_date' => $values['invoice_issued'] && !empty($values['invoice_date'])
+                    ? CarbonImmutable::createFromFormat('Y-m-d', $values['invoice_date'])->addDays((int) $values['due_days'])->toDateString()
+                    : null,
                 'net_amount' => round((float) $values['net_amount'], 2),
                 'vat_rate' => 20,
                 'invoice_issued' => $values['invoice_issued'],

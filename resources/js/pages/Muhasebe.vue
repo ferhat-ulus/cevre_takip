@@ -30,7 +30,7 @@ const statusClass = (status) => ({
 }[status] || 'bg-slate-500/10 text-slate-300');
 
 const entry = useForm({
-    firm_id: '', period_month: props.period, due_date: '', net_amount: '',
+    firm_id: '', period_month: props.period, due_days: '', net_amount: '',
     invoice_issued: false, invoice_number: '', invoice_date: '', note: '',
 });
 const selectedFirmId = reactive({ value: props.firms[0]?.id || '' });
@@ -51,8 +51,14 @@ const topicNames = (snapshot) => {
     const keys = [...(snapshot?.permit_topic_keys || []), ...(snapshot?.license_topic_keys || [])];
     return keys.map((key) => props.topicLabels[key] || key);
 };
+const calculatedDueDate = computed(() => {
+    if (!entry.invoice_issued || !entry.invoice_date || entry.due_days === '') return null;
+    const date = new Date(`${entry.invoice_date}T00:00:00`);
+    date.setDate(date.getDate() + Number(entry.due_days));
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+});
 const changePeriod = (event) => router.get('/muhasebe', { period: event.target.value }, { preserveState: true, preserveScroll: true });
-const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => entry.reset('firm_id', 'due_date', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note') });
+const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => entry.reset('firm_id', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note') });
 const submitPayment = (record) => router.post(`/api/muhasebe/vadeler/${record.id}/tahsilatlar`, paymentForm(record), { preserveScroll: true, onSuccess: () => { paymentForms[record.id].net_amount = ''; paymentForms[record.id].reference = ''; paymentForms[record.id].note = ''; } });
 const submitTopicProposal = () => router.post('/api/muhasebe/konu-degisikligi', {
     firm_id: selectedFirmId.value,
@@ -98,7 +104,7 @@ const decide = (request, decision) => {
 
         <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <h2 class="text-lg font-bold">Aylık vade kaydı</h2>
-            <p class="mt-1 text-sm text-slate-400">Fatura bilgisi olmadan da vade ve beklenen tutar kaydedebilirsiniz.</p>
+            <p class="mt-1 text-sm text-slate-400">Vade süresini gün olarak girin. Son ödeme tarihi, fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.</p>
             <form class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="submitReceivable">
                 <label class="text-xs font-semibold text-slate-300">Tesis
                     <select v-model="entry.firm_id" required class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
@@ -109,8 +115,8 @@ const decide = (request, decision) => {
                 <label class="text-xs font-semibold text-slate-300">Hizmet ayı
                     <input v-model="entry.period_month" required type="month" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                 </label>
-                <label class="text-xs font-semibold text-slate-300">Vade tarihi
-                    <input v-model="entry.due_date" required type="date" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
+                <label class="text-xs font-semibold text-slate-300">Vade süresi (gün)
+                    <input v-model="entry.due_days" required min="0" max="3650" step="1" type="number" placeholder="Örn. 30" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                 </label>
                 <label class="text-xs font-semibold text-slate-300">Aylık tutar (KDV hariç)
                     <input v-model="entry.net_amount" required min="0.01" step="0.01" type="number" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
@@ -123,14 +129,15 @@ const decide = (request, decision) => {
                     <label class="text-xs font-semibold text-slate-300">Fatura numarası
                         <input v-model="entry.invoice_number" required class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                     </label>
-                    <label class="text-xs font-semibold text-slate-300">Fatura tarihi
+                    <label class="text-xs font-semibold text-slate-300">Fatura kesim tarihi
                         <input v-model="entry.invoice_date" required type="date" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                     </label>
                 </template>
+                <p class="text-xs text-slate-400 lg:col-span-2">Hesaplanan son ödeme tarihi: <strong class="text-slate-200">{{ calculatedDueDate ? day(calculatedDueDate) : (entry.invoice_issued ? 'Fatura tarihi ve vade süresi girin' : 'Fatura kesildiğinde hesaplanır') }}</strong></p>
                 <label class="text-xs font-semibold text-slate-300 lg:col-span-2">Not
                     <input v-model="entry.note" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                 </label>
-                <p v-if="entry.errors.firm_id || entry.errors.period_month || entry.errors.due_date || entry.errors.net_amount" class="text-sm text-rose-300 lg:col-span-4">{{ entry.errors.firm_id || entry.errors.period_month || entry.errors.due_date || entry.errors.net_amount }}</p>
+                <p v-if="entry.errors.firm_id || entry.errors.period_month || entry.errors.due_days || entry.errors.net_amount || entry.errors.invoice_date" class="text-sm text-rose-300 lg:col-span-4">{{ entry.errors.firm_id || entry.errors.period_month || entry.errors.due_days || entry.errors.net_amount || entry.errors.invoice_date }}</p>
                 <div class="flex flex-wrap items-center justify-between gap-3 lg:col-span-4">
                     <p class="text-xs text-slate-400">KDV %20 · KDV dâhil tutar: {{ money(Number(entry.net_amount || 0) * 1.2) }}</p>
                     <button :disabled="entry.processing" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">Vade kaydet</button>
@@ -142,11 +149,11 @@ const decide = (request, decision) => {
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div><h2 class="text-lg font-bold">{{ period }} vade ve tahsilatlar</h2><p class="text-sm text-slate-400">{{ receivables.length }} tesis kaydı</p></div>
             </div>
-            <div v-if="!receivables.length" class="rounded-lg border border-dashed border-slate-600 p-8 text-center text-sm text-slate-400">Bu dönem için henüz vade kaydı yok.</div>
+            <div v-if="!receivables.length" class="rounded-lg border border-dashed border-slate-600 p-8 text-center text-sm text-slate-400">Bu dönem için henüz vade kaydı yok. Tahsilat girişi, kayıt oluşturulduktan sonra ilgili tesis kartındaki “Tahsilat ekle” alanından yapılır.</div>
             <div v-else class="space-y-3">
                 <article v-for="record in receivables" :key="record.id" class="rounded-xl border border-slate-700 bg-slate-900/30 p-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div class="min-w-0"><h3 class="break-words font-bold">{{ record.firm_name }}</h3><p class="mt-1 text-xs text-slate-400">Vade {{ day(record.due_date) }} · {{ record.invoice_issued ? `Fatura ${record.invoice_number || ''}` : 'Fatura bilgisi girilmedi' }}</p></div>
+                        <div class="min-w-0"><h3 class="break-words font-bold">{{ record.firm_name }}</h3><p class="mt-1 text-xs text-slate-400">{{ record.invoice_date ? `Fatura kesim: ${day(record.invoice_date)} · ` : '' }}Vade {{ record.due_days === null ? 'süresi belirtilmemiş' : `${record.due_days} gün` }} · Son ödeme {{ record.due_date ? day(record.due_date) : 'fatura kesilince hesaplanacak' }} · {{ record.invoice_issued ? `Fatura ${record.invoice_number || ''}` : 'Fatura bilgisi girilmedi' }}</p></div>
                         <span :class="['rounded-full px-3 py-1 text-xs font-bold', statusClass(record.status)]">{{ statusLabel(record.status) }}</span>
                     </div>
                     <div class="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-5">
@@ -159,11 +166,14 @@ const decide = (request, decision) => {
                     <div v-if="record.payments.length" class="mt-3 space-y-1 border-t border-slate-700 pt-3 text-xs text-slate-300">
                         <p v-for="payment in record.payments" :key="payment.id">{{ day(payment.paid_on) }} · {{ money(payment.net_amount) }} + KDV {{ money(payment.vat_amount) }} = {{ money(payment.gross_amount) }}<span v-if="payment.reference"> · {{ payment.reference }}</span></p>
                     </div>
-                    <form v-if="record.remaining_net > 0" class="mt-4 grid gap-2 border-t border-slate-700 pt-3 sm:grid-cols-4" @submit.prevent="submitPayment(record)">
-                        <input v-model="paymentForm(record).paid_on" required type="date" aria-label="Tahsilat tarihi" class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
-                        <input v-model="paymentForm(record).net_amount" required min="0.01" :max="record.remaining_net" step="0.01" type="number" aria-label="Tahsilat tutarı KDV hariç" placeholder="Tahsilat (KDV hariç)" class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
-                        <input v-model="paymentForm(record).reference" aria-label="Tahsilat açıklaması" placeholder="Dekont / açıklama" class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
-                        <button class="rounded-lg border border-emerald-500/50 px-3 py-2 text-sm font-bold text-emerald-300 hover:bg-emerald-500/10">Tahsilat ekle</button>
+                    <form v-if="record.remaining_net > 0" class="mt-4 border-t border-slate-700 pt-3" @submit.prevent="submitPayment(record)">
+                        <h4 class="mb-2 text-sm font-bold text-emerald-300">Tahsilat ekle <span class="font-normal text-slate-400">· kalan {{ money(record.remaining_net) }} (KDV hariç)</span></h4>
+                        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                            <label class="text-xs text-slate-400">Tahsilat tarihi<input v-model="paymentForm(record).paid_on" required type="date" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                            <label class="text-xs text-slate-400">Tahsilat tutarı (KDV hariç)<input v-model="paymentForm(record).net_amount" required min="0.01" :max="record.remaining_net" step="0.01" type="number" placeholder="Tutar" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                            <label class="text-xs text-slate-400">Dekont / açıklama<input v-model="paymentForm(record).reference" placeholder="İsteğe bağlı" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                            <button class="self-end rounded-lg border border-emerald-500/50 px-3 py-2 text-sm font-bold text-emerald-300 hover:bg-emerald-500/10">Tahsilatı kaydet</button>
+                        </div>
                     </form>
                 </article>
             </div>

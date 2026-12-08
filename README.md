@@ -52,7 +52,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 
 - Çevre Takip'teki aktif tesisler muhasebe ekranında listelenir; ortak veri olarak yalnızca çevre izin ve lisans belgesi konuları kullanılır. Vergi dairesi ve vergi numarası aktarılmaz.
 - İzin/lisans konu değişiklikleri iki modül arasında talep ve onayla eşitlenir. Onaylanmamış değerler muhasebe hesabına yansımaz; önceki ve önerilen seçimler, karar ve kullanıcı bilgileri talep kaydında tutulur.
-- Tesis ve hizmet ayı başına KDV hariç aylık vade tutarı, vade tarihi ve isteğe bağlı fatura bilgisi kaydedilebilir. Tahsilatlar kısmi girişleri destekler.
+- Tesis ve hizmet ayı başına KDV hariç aylık vade tutarı, gün cinsinden vade süresi ve isteğe bağlı fatura bilgisi kaydedilebilir. Fatura kesim tarihiyle son ödeme tarihi otomatik hesaplanır; tahsilatlar kısmi girişleri destekler.
 - Tahsilat ve vade ekranlarında KDV hariç asıl tutarlar gösterilir; KDV ve KDV dâhil toplam %20 oran üzerinden ayrıca hesaplanır ve her vade kaydında oran saklanır.
 - Asgari tarife tutarı ile fiilî sözleşme tutarı ayrı tutulur. 2026 ve önceki dönemlerin tutarları korunur; yeni yönetmelik dönemi 1 Ocak 2027'den başlar. 2027 resmi tarife girdileri yayımlandıktan sonra dönem sürümü eklenir.
 - Muhasebe modülü varsayılan olarak yönetici erişimindedir. Çalışanlara erişim kullanıcı/modül yetkilerinden ayrıca verilebilir.
