@@ -762,19 +762,22 @@ class WasteTransportController extends Controller
         $validKnownVkn = preg_match('/^[0-9]{10}$/D', (string) $knownVkn)
             && !$this->suspectFacilityVkn($name, $knownVkn);
         $vkn = $validKnownVkn ? $knownVkn : ($data[$vknField] ?? null);
-        $knownAddress = $card ? $card->address : $source?->$addressField;
+        $knownAddress = $card
+            ? $this->facilityAddress($role, $facility ?? (array) $card, $data['district'] ?? null)
+            : ($sourceFacility['address'] ?? $source?->$addressField);
+        if (blank($data[$addressField] ?? null) && filled($knownAddress)) {
+            $data[$addressField] = $knownAddress;
+        }
         $errors = [];
         if (!preg_match('/^[0-9]{10}$/D', (string) $vkn) || $this->suspectFacilityVkn($name, $vkn)) {
             $errors[$vknField] = 'Kayıtlı tesisin 10 haneli VKN’sini girin.';
         }
-        if (blank($data[$addressField] ?? $knownAddress) || blank($data[$addressField] ?? null) && $card
-            && !$this->facilityAddress($role, $facility ?? (array) $card, $data['district'] ?? null)) {
+        if (blank($data[$addressField] ?? null)) {
             $errors[$addressField] = 'Kayıtlı tesisin açık adresini girin.';
         }
         if ($errors) throw \Illuminate\Validation\ValidationException::withMessages($errors);
 
         $data[$vknField] = $vkn;
-        $data[$addressField] ??= $knownAddress;
         if (!$card && filled($knownAddress) && $validKnownVkn) return;
 
         $companyId = $validKnownVkn && $company ? $company->id : null;

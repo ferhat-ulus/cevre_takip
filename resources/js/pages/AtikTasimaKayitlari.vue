@@ -138,10 +138,19 @@ const dateKey = value => String(value ?? '').slice(0, 10);
 const dateLabel = value => dateKey(value).split('-').reverse().join('.');
 const form = useForm(Object.fromEntries(Object.keys(fields).map(key => [key, ''])));
 const facilityRecord = ref({});
+const addressField = type => type === 'producer' ? 'address' : 'processor_address';
+const selectedFacilityInfo = type => {
+    const record = props.records.find(item => item.id === facilityRecord.value[type]);
+    const confirmed = record?.[type + '_confirmed_facility'];
+    return {
+        vkn: confirmed?.vkn || record?.[type + '_vkn'] || '',
+        address: confirmed?.address || record?.[addressField(type)] || '',
+    };
+};
 const facilityMissing = computed(() => Object.fromEntries(['producer', 'processor'].map(type => [
     type, facilityRecord.value[type] ? [
-        ...(!/^\d{10}$/.test(String(form[type + '_vkn'] ?? '').trim()) ? ['VKN'] : []),
-        ...(!String(form[addressField(type)] ?? '').trim() ? ['açık adres'] : []),
+        ...(!/^\d{10}$/.test(String(form[type + '_vkn'] || selectedFacilityInfo(type).vkn).trim()) ? ['VKN'] : []),
+        ...(!String(form[addressField(type)] || selectedFacilityInfo(type).address).trim() ? ['açık adres'] : []),
     ] : [],
 ])));
 const missingNumbers = computed(() => ['tkn', 'tdn'].filter(key => !String(form[key] ?? '').trim()).map(key => fields[key]));
@@ -159,6 +168,12 @@ function open(record = {}) {
     if (record.id) nextTick(() => document.getElementById('transport-record-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 function save(confirmed = false) {
+    for (const type of Object.keys(facilityTypes)) {
+        if (!facilityRecord.value[type] || newFacility.value[type]) continue;
+        const saved = selectedFacilityInfo(type);
+        if (!String(form[type + '_vkn'] ?? '').trim() && saved.vkn) form[type + '_vkn'] = saved.vkn;
+        if (!String(form[addressField(type)] ?? '').trim() && saved.address) form[addressField(type)] = saved.address;
+    }
     const pending = Object.keys(facilityTypes).filter(type =>
         !newFacility.value[type] && chosenFacility.value[type] !== form[type + '_name'],
     );
@@ -307,7 +322,6 @@ function matchingFacilities(type, query) {
 }
 const formFacilityFocus = ref('');
 const facilityRows = computed(() => new Map(props.records.map(record => [record.id, record])));
-const addressField = type => type === 'producer' ? 'address' : 'processor_address';
 function facilityAddresses(type, group, records) {
     if (group.confirmed?.card_id && group.confirmed.address) return [group.confirmed.address];
     const addressRows = type === 'producer' && group.confirmed?.id === '91908'
