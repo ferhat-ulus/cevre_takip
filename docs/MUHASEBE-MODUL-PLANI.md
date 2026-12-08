@@ -39,6 +39,14 @@
 - Liste ve özetler beklenen, tahsil edilen ve kalan KDV hariç tutarı; yanında KDV ve KDV dâhil karşılığını gösterir. Ay, vade durumu ve tesis bazında süzme/sıralama bulunur.
 - Geçmiş dönem tutarları, tarife veya izin konusu güncellemeleriyle geriye dönük değişmez.
 
+## Bölümler ve ÇDHS asgari hizmet hesabı
+
+- Sol menüde dört hizmet bölümü bulunur: ÇDHS, ÇED-PTD, TMGD ve Proje. Her bölüm kendi tesis/ay vade kaydını tutar.
+- ÇDHS alanında düzenli danışmanlık verilen tesis kullanıcı tarafından işaretlenir ve Ek-1, Ek-2 veya diğer kapsam seçilir.
+- Ek-1 için net aylık asgari ücretin %75'i; Ek-2 ve diğerleri için %50'si esas alınır. Ek-1/Ek-2'de onaylı izin/lisans konularının ilgili döner sermaye birim fiyatının %5'i eklenir. Ekran asgari hizmet toplamını, KDV'yi ve KDV dâhil toplamı ayrı gösterir.
+- Tarife yılı hizmet ayıyla eşleşmiyorsa tutar gösterilmez; yöneticiye eksik/yeni resmi tarife gerektiği belirtilir. Bakanlığın resmi listesi kaynak olarak kullanılır: [Döner Sermaye İşletmesi](https://donersermaye.csb.gov.tr/).
+- Konu eşitleme talepleri ana fiyat tablosunu kalabalıklaştırmamak için ÇDHS alanında kapalı bir ayrıntı bölümü altında durur.
+
 ## Uygulama aşamaları
 
 1. Modül girişi, erişim ve muhasebe veri yapıları.

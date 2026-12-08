@@ -50,6 +50,8 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 
 ### Muhasebe
 
+- Sol menüde ÇDHS, ÇED-PTD, TMGD ve Proje çalışma bölümleri bulunur. Aylık vade/fatura ve tahsilat kayıtları tesis + hizmet ayı + bölüm anahtarıyla ayrı tutulur.
+- ÇDHS bölümünde düzenli danışmanlık verilen tesisler işaretlenir ve Ek-1/Ek-2/diğer kapsamı seçilir. Net asgari ücret, onaylı izin/lisans konularının Bakanlık birim bedellerinin %5'i, KDV ve KDV dâhil toplam ayrı gösterilir.
 - Çevre Takip'teki aktif tesisler muhasebe ekranında listelenir; ortak veri olarak yalnızca çevre izin ve lisans belgesi konuları kullanılır. Vergi dairesi ve vergi numarası aktarılmaz.
 - İzin/lisans konu değişiklikleri iki modül arasında talep ve onayla eşitlenir. Onaylanmamış değerler muhasebe hesabına yansımaz; önceki ve önerilen seçimler, karar ve kullanıcı bilgileri talep kaydında tutulur.
 - Tesis ve hizmet ayı başına KDV hariç aylık vade tutarı, gün cinsinden vade süresi ve isteğe bağlı fatura bilgisi kaydedilebilir. Fatura kesim tarihiyle son ödeme tarihi otomatik hesaplanır; tahsilatlar kısmi girişleri destekler.

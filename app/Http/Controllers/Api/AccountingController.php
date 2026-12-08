@@ -19,10 +19,19 @@ use Inertia\Inertia;
 
 class AccountingController extends Controller
 {
+    private const SERVICE_SECTIONS = [
+        'cdhs' => 'ÇDHS',
+        'ced_ptd' => 'ÇED-PTD',
+        'tmgd' => 'TMGD',
+        'project' => 'Proje',
+    ];
+
     public function index(Request $request)
     {
         $period = $request->query('period', now('Europe/Istanbul')->format('Y-m'));
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period)) $period = now('Europe/Istanbul')->format('Y-m');
+        $section = (string) $request->query('section', 'cdhs');
+        if (!array_key_exists($section, self::SERVICE_SECTIONS)) $section = 'cdhs';
         $periodDate = $period.'-01';
 
         $firms = Firm::query()->orderBy('id')->get(['id', 'data'])
@@ -41,7 +50,7 @@ class AccountingController extends Controller
         }
 
         $receivables = AccountingReceivable::query()->with('payments')
-            ->whereDate('period_month', $periodDate)->orderBy('due_date')->orderBy('firm_id')->get();
+            ->whereDate('period_month', $periodDate)->where('service_type', $section)->orderBy('due_date')->orderBy('firm_id')->get();
         $firmIds = $firms->pluck('id')->merge($receivables->pluck('firm_id'))->unique()->values();
         $firmNames = Firm::query()->whereIn('id', $firmIds)->get(['id', 'data'])
             ->mapWithKeys(fn (Firm $firm) => [$firm->id => $firm->data['name'] ?? 'İsimsiz tesis']);
@@ -92,6 +101,46 @@ class AccountingController extends Controller
         })->values();
 
         $topicLabels = collect($catalog['permits'] ?? [])->merge($catalog['licenses'] ?? [])->keyBy('key')->map(fn ($item) => $item['label']);
+        $receivableByFirm = $rows->keyBy('firm_id');
+        $pricingSetup = app(\App\Services\CdhsPricingCalculator::class)->setup();
+        $pricingAvailable = (int) substr($period, 0, 4) === $pricingSetup['year']
+            && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
+        $cdhsFirms = $firms->map(function (Firm $firm) use ($topicProfiles, $receivableByFirm, $pricingAvailable) {
+            $topicProfile = $topicProfiles[$firm->id] ?? null;
+            $regular = (bool) ($topicProfile?->regular_consulting ?? false);
+            $scope = $topicProfile?->cdhs_scope ?: 'other';
+            $pricing = null;
+            if ($regular && $pricingAvailable) {
+                $pricing = app(\App\Services\CdhsPricingCalculator::class)->calculate(
+                    $scope,
+                    $topicProfile?->permit_topic_keys ?? [],
+                    $topicProfile?->license_topic_keys ?? [],
+                );
+            }
+            $receivable = $receivableByFirm[$firm->id] ?? null;
+
+            return [
+                'id' => $firm->id,
+                'name' => $firm->data['name'] ?? 'İsimsiz tesis',
+                'regular_consulting' => $regular,
+                'cdhs_scope' => $scope,
+                'permit_topic_keys' => $topicProfile?->permit_topic_keys ?? [],
+                'license_topic_keys' => $topicProfile?->license_topic_keys ?? [],
+                'pricing' => $pricing ? [
+                    'minimum_wage_amount' => $pricing['base_amount'],
+                    'document_fee_amount' => $pricing['topic_addition_total'],
+                    'document_fee_lines' => array_map(fn ($line) => [
+                        'label' => $line['label'],
+                        'unit_net_fee' => $line['unit_net_fee'],
+                        'amount' => $line['amount'],
+                    ], $pricing['topic_additions']),
+                    'net_total' => $pricing['minimum_net_amount'],
+                    'vat_amount' => round($pricing['minimum_net_amount'] * 0.20, 2),
+                    'gross_total' => round($pricing['minimum_net_amount'] * 1.20, 2),
+                ] : null,
+                'receivable' => $receivable,
+            ];
+        })->values();
         $serializeRequest = fn (AccountingTopicSyncRequest $sync) => [
             'id' => $sync->id,
             'firm_id' => $sync->firm_id,
@@ -110,6 +159,9 @@ class AccountingController extends Controller
 
         return Inertia::render('Muhasebe', [
             'period' => $period,
+            'section' => $section,
+            'sectionLabel' => self::SERVICE_SECTIONS[$section],
+            'sections' => collect(self::SERVICE_SECTIONS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
             'firms' => $firms->map(fn (Firm $firm) => [
                 'id' => $firm->id,
                 'name' => $firm->data['name'] ?? 'İsimsiz tesis',
@@ -117,7 +169,13 @@ class AccountingController extends Controller
                     'permit_topic_keys' => $topicProfiles[$firm->id]?->permit_topic_keys ?? [],
                     'license_topic_keys' => $topicProfiles[$firm->id]?->license_topic_keys ?? [],
                 ],
+                'regular_consulting' => (bool) ($topicProfiles[$firm->id]?->regular_consulting ?? false),
+                'cdhs_scope' => $topicProfiles[$firm->id]?->cdhs_scope ?: 'other',
             ])->values(),
+            'cdhsFirms' => $cdhsFirms,
+            'cdhsTariffYear' => $pricingSetup['year'],
+            'cdhsFeeCatalogYear' => $pricingSetup['fee_catalog_year'],
+            'cdhsPricingAvailable' => $pricingAvailable,
             'receivables' => $rows,
             'incomingTopicRequests' => $incoming->map($serializeRequest)->values(),
             'outgoingTopicRequests' => $outgoing->map($serializeRequest)->values(),
@@ -140,6 +198,7 @@ class AccountingController extends Controller
         $values = $request->validate([
             'firm_id' => ['required', 'string', 'exists:firms,id'],
             'period_month' => ['required', 'date_format:Y-m'],
+            'service_type' => ['required', Rule::in(array_keys(self::SERVICE_SECTIONS))],
             'due_days' => ['required', 'integer', 'min:0', 'max:3650'],
             'net_amount' => ['required', 'numeric', 'min:0.01', 'max:999999999999.99'],
             'invoice_issued' => ['required', 'boolean'],
@@ -157,6 +216,7 @@ class AccountingController extends Controller
             AccountingReceivable::create([
                 'firm_id' => $firm->id,
                 'period_month' => $values['period_month'].'-01',
+                'service_type' => $values['service_type'],
                 'due_days' => $values['due_days'],
                 'due_date' => $values['invoice_issued'] && !empty($values['invoice_date'])
                     ? CarbonImmutable::createFromFormat('Y-m-d', $values['invoice_date'])->addDays((int) $values['due_days'])->toDateString()
@@ -176,12 +236,31 @@ class AccountingController extends Controller
             ]);
         } catch (\Illuminate\Database\QueryException $exception) {
             if (str_contains(strtolower($exception->getMessage()), 'unique')) {
-                throw ValidationException::withMessages(['firm_id' => 'Bu tesis için seçilen ayda kayıt zaten var.']);
+                throw ValidationException::withMessages(['firm_id' => 'Bu tesis ve bölüm için seçilen ayda kayıt zaten var.']);
             }
             throw $exception;
         }
 
-        return redirect()->route('accounting.index', ['period' => $values['period_month']])->with('success', 'Aylık vade kaydı oluşturuldu.');
+        return redirect()->route('accounting.index', ['period' => $values['period_month'], 'section' => $values['service_type']])->with('success', 'Aylık vade kaydı oluşturuldu.');
+    }
+
+    public function saveCdhsSettings(Request $request, string $firm)
+    {
+        $values = $request->validate([
+            'regular_consulting' => ['required', 'boolean'],
+            'cdhs_scope' => ['required', Rule::in(['ek1', 'ek2', 'other'])],
+        ]);
+        $facility = Firm::query()->findOrFail($firm);
+        $profile = $facility->data['profile'] ?? [];
+        $topics = AccountingFirmTopics::query()->firstOrCreate(
+            ['firm_id' => $facility->id],
+            ['permit_topic_keys' => $profile['permitTopicKeys'] ?? [], 'license_topic_keys' => $profile['licenseTopicKeys'] ?? [], 'approved_at' => now()],
+        );
+        $topics->regular_consulting = $values['regular_consulting'];
+        $topics->cdhs_scope = $values['cdhs_scope'];
+        $topics->save();
+
+        return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $request->input('period', now('Europe/Istanbul')->format('Y-m'))])->with('success', 'ÇDHS danışmanlık tercihi kaydedildi.');
     }
 
     public function storePayment(Request $request, AccountingReceivable $receivable)
@@ -201,7 +280,7 @@ class AccountingController extends Controller
             $locked->payments()->create([...$values, 'net_amount' => round((float) $values['net_amount'], 2), 'created_by' => $request->user()->id]);
         });
 
-        return redirect()->route('accounting.index', ['period' => $receivable->period_month->format('Y-m')])->with('success', 'Tahsilat kaydedildi.');
+        return redirect()->route('accounting.index', ['period' => $receivable->period_month->format('Y-m'), 'section' => $receivable->service_type])->with('success', 'Tahsilat kaydedildi.');
     }
 
     public function proposeTopics(Request $request)

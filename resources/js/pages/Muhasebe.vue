@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
@@ -7,7 +7,14 @@ defineOptions({ layout: PlatformLayout });
 
 const props = defineProps({
     period: { type: String, required: true },
+    section: { type: String, default: 'cdhs' },
+    sectionLabel: { type: String, default: 'ÇDHS' },
+    sections: { type: Array, default: () => [] },
     firms: { type: Array, default: () => [] },
+    cdhsFirms: { type: Array, default: () => [] },
+    cdhsTariffYear: { type: Number, default: 0 },
+    cdhsFeeCatalogYear: { type: Number, default: 0 },
+    cdhsPricingAvailable: { type: Boolean, default: false },
     receivables: { type: Array, default: () => [] },
     incomingTopicRequests: { type: Array, default: () => [] },
     outgoingTopicRequests: { type: Array, default: () => [] },
@@ -30,7 +37,7 @@ const statusClass = (status) => ({
 }[status] || 'bg-slate-500/10 text-slate-300');
 
 const entry = useForm({
-    firm_id: '', period_month: props.period, due_days: '', net_amount: '',
+    firm_id: '', period_month: props.period, service_type: props.section, due_days: '', net_amount: '',
     invoice_issued: false, invoice_number: '', invoice_date: '', note: '',
 });
 const selectedFirmId = reactive({ value: props.firms[0]?.id || '' });
@@ -40,8 +47,18 @@ watch(selectedFirm, (firm) => {
     topicSelection.permit_topic_keys = [...(firm?.topics?.permit_topic_keys || [])];
     topicSelection.license_topic_keys = [...(firm?.topics?.license_topic_keys || [])];
 }, { immediate: true });
+watch(() => props.section, (section) => { entry.service_type = section; }, { immediate: true });
 
 const paymentForms = reactive({});
+const firmSearch = ref('');
+const cdhsSettings = reactive({});
+watch(() => props.cdhsFirms, (firms) => {
+    Object.keys(cdhsSettings).forEach((key) => delete cdhsSettings[key]);
+    firms.forEach((firm) => { cdhsSettings[firm.id] = { regular_consulting: firm.regular_consulting, cdhs_scope: firm.cdhs_scope || 'other' }; });
+}, { immediate: true });
+const visibleCdhsFirms = computed(() => props.cdhsFirms.filter((firm) => firm.name.toLocaleLowerCase('tr-TR').includes(firmSearch.value.toLocaleLowerCase('tr-TR'))));
+const cdhsSelectedCount = computed(() => props.cdhsFirms.filter((firm) => firm.regular_consulting).length);
+const cdhsSelectedTotal = (key) => props.cdhsFirms.filter((firm) => firm.regular_consulting).reduce((sum, firm) => sum + Number(firm.pricing?.[key] || 0), 0);
 const paymentForm = (record) => {
     if (!paymentForms[record.id]) paymentForms[record.id] = { paid_on: new Date().toISOString().slice(0, 10), net_amount: '', reference: '', note: '' };
     return paymentForms[record.id];
@@ -57,8 +74,17 @@ const calculatedDueDate = computed(() => {
     date.setDate(date.getDate() + Number(entry.due_days));
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 });
-const changePeriod = (event) => router.get('/muhasebe', { period: event.target.value }, { preserveState: true, preserveScroll: true });
-const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => entry.reset('firm_id', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note') });
+const changePeriod = (event) => router.get('/muhasebe', { period: event.target.value, section: props.section }, { preserveState: true, preserveScroll: true });
+const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => { entry.reset('firm_id', 'service_type', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note'); entry.service_type = props.section; } });
+const saveCdhsSettings = (firm) => router.post(`/api/muhasebe/cdhs/${firm.id}/tercihler`, { ...cdhsSettings[firm.id], period: props.period }, { preserveScroll: true });
+const prepareCdhsReceivable = (firm) => {
+    if (!firm.pricing) return;
+    entry.firm_id = firm.id;
+    entry.service_type = 'cdhs';
+    entry.period_month = props.period;
+    entry.net_amount = firm.pricing.net_total;
+    document.getElementById('accounting-monthly-entry')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
 const submitPayment = (record) => router.post(`/api/muhasebe/vadeler/${record.id}/tahsilatlar`, paymentForm(record), { preserveScroll: true, onSuccess: () => { paymentForms[record.id].net_amount = ''; paymentForms[record.id].reference = ''; paymentForms[record.id].note = ''; } });
 const submitTopicProposal = () => router.post('/api/muhasebe/konu-degisikligi', {
     firm_id: selectedFirmId.value,
@@ -79,15 +105,18 @@ const decide = (request, decision) => {
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <p class="text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">Ulus Çevre</p>
-                    <h1 class="mt-1 text-2xl font-extrabold">Muhasebe Takibi</h1>
-                    <p class="mt-1 text-sm text-slate-400">Aylık vade, tahsilat ve çevre izin/lisans konuları</p>
+                    <h1 class="mt-1 text-2xl font-extrabold">{{ sectionLabel }} · Muhasebe</h1>
+                    <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'Düzenli danışmanlık tesisleri için aylık asgari hizmet bedeli ve fatura takibi' : `${sectionLabel} kapsamındaki aylık vade ve tahsilat takibi` }}</p>
                 </div>
                 <label class="text-sm text-slate-300">Dönem
                     <input :value="period" type="month" class="ml-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-white" @change="changePeriod">
                 </label>
             </div>
-            <div class="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-                Yeni yönetmelik hesabı 1 Ocak 2027 döneminden itibaren uygulanacak. Yeni tarife değerleri yayımlanana kadar sistem tahmini asgari tutar üretmez. Geçmiş dönem tutarları korunur.
+            <div v-if="section === 'cdhs' && !cdhsPricingAvailable" class="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+                {{ period.slice(0, 4) }} dönemi için eşleşen net asgari ücret ve Bakanlık döner sermaye tarifesi henüz yüklenmedi. Bu nedenle tahmini tutar göstermiyoruz. Mevcut tarife yılı: ücret {{ cdhsTariffYear }}, belge bedeli {{ cdhsFeeCatalogYear }}.
+            </div>
+            <div v-else-if="section === 'cdhs'" class="mt-4 rounded-lg border border-slate-700 bg-slate-900/30 p-3 text-xs text-slate-300">
+                Hesaplama {{ cdhsTariffYear }} net asgari ücret ve Bakanlığın {{ cdhsFeeCatalogYear }} Döner Sermaye Birim Fiyat Listesi üzerinden yapılır. Belge bedeli eklemesi, onaylı izin/lisans konularının %5 toplamıdır.
             </div>
         </section>
 
@@ -102,8 +131,47 @@ const decide = (request, decision) => {
             </div>
         </section>
 
-        <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
-            <h2 class="text-lg font-bold">Aylık vade kaydı</h2>
+        <section v-if="section === 'cdhs'" class="space-y-4 rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+                <div><h2 class="text-lg font-bold">Düzenli ÇDHS danışmanlığı</h2><p class="mt-1 text-sm text-slate-400">Tesisleri seçip ek kapsamını belirleyin; tutarlar onaylı izin/lisans konularına göre hesaplanır.</p></div>
+                <label class="text-xs text-slate-400">Tesis ara<input v-model="firmSearch" placeholder="Unvan ara" class="mt-1 block w-56 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+            </div>
+            <div v-if="cdhsPricingAvailable" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div v-for="card in [
+                    { label: 'Düzenli tesis', value: cdhsSelectedCount, money: false },
+                    { label: 'Asgari ücret toplamı', value: cdhsSelectedTotal('minimum_wage_amount'), money: true },
+                    { label: 'Belge bedeli %5 toplamı', value: cdhsSelectedTotal('document_fee_amount'), money: true },
+                    { label: 'Toplam · KDV hariç', value: cdhsSelectedTotal('net_total'), money: true },
+                    { label: 'Toplam · KDV dâhil', value: cdhsSelectedTotal('gross_total'), money: true },
+                ]" :key="card.label" class="rounded-lg border border-slate-700 bg-slate-900/30 p-3"><p class="text-[11px] text-slate-400">{{ card.label }}</p><p class="mt-1 font-bold">{{ card.money ? money(card.value) : card.value }}</p></div>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-700">
+                <table class="min-w-[1350px] w-full text-left text-xs">
+                    <thead class="bg-slate-900/40 text-[10px] uppercase tracking-wide text-slate-400"><tr><th class="p-3">Tesis</th><th class="p-3">Düzenli</th><th class="p-3">Ek kapsam</th><th class="p-3">Asgari ücret</th><th class="p-3">Belge bedeli %5</th><th class="p-3">Toplam · KDV hariç</th><th class="p-3">KDV</th><th class="p-3">Toplam + KDV</th><th class="p-3">Aylık fatura / vade</th><th class="p-3">İşlem</th></tr></thead>
+                    <tbody class="divide-y divide-slate-700">
+                        <tr v-for="firm in visibleCdhsFirms" :key="firm.id" class="align-top">
+                            <td class="max-w-72 p-3 font-semibold text-slate-100">{{ firm.name }}<details v-if="firm.regular_consulting && firm.pricing?.document_fee_lines?.length" class="mt-1 font-normal"><summary class="cursor-pointer text-[10px] text-indigo-300">Belge bedeli dökümü</summary><p v-for="line in firm.pricing.document_fee_lines" :key="line.label" class="mt-1 text-[10px] text-slate-400">{{ line.label }} · {{ money(line.unit_net_fee) }} × %5 = {{ money(line.amount) }}</p></details></td>
+                            <td class="p-3"><input v-model="cdhsSettings[firm.id].regular_consulting" type="checkbox" aria-label="Düzenli danışmanlık verilen tesis" class="rounded border-slate-500 bg-slate-800 text-emerald-500"></td>
+                            <td class="p-3"><select v-model="cdhsSettings[firm.id].cdhs_scope" :disabled="!cdhsSettings[firm.id].regular_consulting" class="rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-white disabled:opacity-50"><option value="ek1">Ek-1</option><option value="ek2">Ek-2</option><option value="other">Diğer</option></select></td>
+                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.minimum_wage_amount) : '—' }}</td>
+                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.document_fee_amount) : '—' }}</td>
+                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.net_total) : '—' }}</td>
+                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.vat_amount) : '—' }}</td>
+                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.gross_total) : '—' }}</td>
+                            <td class="p-3">
+                                <template v-if="firm.receivable"><p class="font-semibold">{{ firm.receivable.invoice_issued ? `Fatura ${firm.receivable.invoice_number || 'kesildi'}` : 'Vade kaydı' }}</p><p class="mt-1 text-slate-400">{{ firm.receivable.invoice_date ? day(firm.receivable.invoice_date) : 'Fatura tarihi yok' }} · Vade {{ firm.receivable.due_days ?? '—' }} gün · Son ödeme {{ firm.receivable.due_date ? day(firm.receivable.due_date) : '—' }}</p><p class="text-slate-300">{{ money(firm.receivable.net_amount) }} + KDV {{ money(firm.receivable.vat_amount) }}</p><p class="text-emerald-300">Tahsil {{ money(firm.receivable.paid_net) }} · Kalan {{ money(firm.receivable.remaining_net) }}</p></template>
+                                <span v-else class="text-slate-500">Kayıt yok</span>
+                            </td>
+                            <td class="p-3"><div class="flex min-w-32 flex-col gap-1.5"><button class="rounded border border-slate-600 px-2 py-1.5 font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><button v-if="firm.regular_consulting && firm.pricing && !firm.receivable" class="rounded bg-emerald-700 px-2 py-1.5 font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Aylık kayıt aç</button></div></td>
+                        </tr>
+                        <tr v-if="!visibleCdhsFirms.length"><td colspan="10" class="p-6 text-center text-slate-400">Aramayla eşleşen tesis bulunamadı.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
+            <h2 class="text-lg font-bold">{{ sectionLabel }} · Aylık fatura / vade kaydı</h2>
             <p class="mt-1 text-sm text-slate-400">Vade süresini gün olarak girin. Son ödeme tarihi, fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.</p>
             <form class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="submitReceivable">
                 <label class="text-xs font-semibold text-slate-300">Tesis
@@ -179,9 +247,10 @@ const decide = (request, decision) => {
             </div>
         </section>
 
-        <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
-            <h2 class="text-lg font-bold">İzin/lisans konuları eşitleme</h2>
-            <p class="mt-1 text-sm text-slate-400">Sadece bu konu listeleri ortaklaşır. Onaylanmamış değişiklikler muhasebe hesaplarında kullanılmaz.</p>
+        <section v-if="section === 'cdhs'" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
+            <details>
+                <summary class="cursor-pointer text-sm font-bold text-slate-200">Çevre izin ve lisans konu eşitleme <span class="ml-1 text-xs font-normal text-slate-400">· {{ incomingTopicRequests.length + outgoingTopicRequests.length }} bekleyen</span></summary>
+                <p class="mt-2 text-xs text-slate-400">Sadece izin/lisans konuları ortaklaşır; değişiklikler onaylanınca uygulanır.</p>
             <div v-if="incomingTopicRequests.length" class="mt-4 space-y-3">
                 <article v-for="request in incomingTopicRequests" :key="request.id" class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -230,6 +299,7 @@ const decide = (request, decision) => {
                     <div class="sm:col-span-2"><button class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-500" @click="submitTopicProposal">Çevre Takip onayına gönder</button><p class="mt-1 text-xs text-slate-400">Talep kabul edilmeden tesisin ortak konu kaydı değişmez.</p></div>
                 </div>
             </div>
+            </details>
         </section>
     </div>
 </template>
