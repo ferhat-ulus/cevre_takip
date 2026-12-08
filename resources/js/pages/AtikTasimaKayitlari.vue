@@ -96,7 +96,7 @@ const detail = ref(null);
 const tab = ref('motat');
 const params = new URLSearchParams(window.location.search);
 const filterDate = key => /^\d{4}-\d{2}-\d{2}$/.test(params.get(key) || '') ? params.get(key) : '';
-const filters = ref({ search: '', from: filterDate('from'), to: filterDate('to'), producer: '', processor: '', order: 'desc',
+const filters = ref({ search: '', from: filterDate('from'), to: filterDate('to'), producer: params.get('producer') || '', processor: '', order: 'desc',
     cancelled: false, missingPlate: params.get('missingPlate') === '1' });
 const invalidExportDates = computed(() => filters.value.from && filters.value.to && filters.value.to < filters.value.from);
 const importFile = ref(null);
@@ -419,9 +419,14 @@ function selectFacility(type, group) {
 function matchingIds(type, query) {
     if (!query.trim()) return null;
     const selection = selectedFacilities.value[type];
-    const groups = selection?.label === query
+    let groups = selection?.label === query
         ? facilityGroups.value[type].filter(group => group.key === selection.key)
         : matchingFacilities(type, query);
+    if (query.trim() && !(selection?.label === query)) {
+        const normalizedQuery = searchKey(query).trim();
+        const exactGroups = groups.filter(group => [...group.aliases].some(alias => searchKey(alias).trim() === normalizedQuery));
+        if (exactGroups.length) groups = exactGroups;
+    }
     return new Set(groups.flatMap(group => [...group.ids]));
 }
 const normalizePlate = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

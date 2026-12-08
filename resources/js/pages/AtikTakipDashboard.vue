@@ -3,7 +3,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-defineProps({ weekCount: Number, weekRecords: Array, weekUrl: String, monthUrl: String });
+defineProps({ weekCount: Number, weekRecords: Array, weekUrl: String, todayUrl: String, monthUrl: String });
 const formatDay = value => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long' }).format(new Date(`${String(value).slice(0, 10)}T12:00:00`));
 </script>
 
@@ -33,9 +33,12 @@ const formatDay = value => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', mo
                             <span class="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-200">{{ day.transport_count }} taşıma</span>
                         </summary>
                         <div class="px-8 pb-3 pt-1">
-                            <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ day.company_count }} firma · {{ day.waste_type_count }} farklı atık türü</p>
-                            <ul class="mt-2 flex flex-wrap gap-2">
-                                <li v-for="company in day.companies" :key="company" class="rounded-md bg-slate-100 px-2.5 py-1 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">{{ company }}</li>
+                            <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ day.producer_count }} üretici · {{ day.waste_type_count }} farklı atık türü</p>
+                            <ul class="mt-2 space-y-2">
+                                <li v-for="producer in day.producers" :key="producer.name" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                    <span class="min-w-0 flex-1 font-medium">{{ producer.name }} <span class="font-normal text-slate-500 dark:text-slate-400">· {{ producer.transport_count }} taşıma · {{ producer.waste_type_count }} atık türü</span></span>
+                                    <Link :href="producer.url" class="shrink-0 font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-900 dark:text-brand-300 dark:hover:text-brand-200">Bu üreticinin kayıtlarını aç</Link>
+                                </li>
                             </ul>
                         </div>
                     </details>
@@ -50,6 +53,7 @@ const formatDay = value => new Intl.DateTimeFormat('tr-TR', { day: 'numeric', mo
                     <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">İstediğiniz dönem için kayıtları hazır filtrelerle açın.</p>
                 </div>
                 <nav aria-label="Taşıma kayıtları dönemi" class="flex flex-wrap gap-2">
+                    <Link :href="todayUrl" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-brand-300">Bugün</Link>
                     <Link :href="weekUrl" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-brand-300">Bu hafta</Link>
                     <Link :href="monthUrl" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-brand-300">Bu ay</Link>
                     <Link href="/atik-takip/kayitlar" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-brand-300">Tüm kayıtlar</Link>

@@ -156,19 +156,34 @@ Route::middleware(['auth', 'session.current'])->group(function () {
                 ->map(function ($records, $date) {
                     $companies = $records->pluck('producer_name')->merge($records->pluck('processor_name'))
                         ->filter()->map(fn ($name) => trim((string) $name))->filter()->unique()->values();
+                    $producers = $records->filter(fn ($record) => filled($record->producer_name))
+                        ->groupBy(fn ($record) => trim((string) $record->producer_name))
+                        ->map(function ($producerRecords, $name) use ($date) {
+                            return [
+                                'name' => $name,
+                                'transport_count' => $producerRecords->count(),
+                                'waste_type_count' => $producerRecords->pluck('waste_code')->filter()->unique()->count(),
+                                'url' => '/atik-takip/kayitlar?'.http_build_query(
+                                    ['from' => $date, 'to' => $date, 'producer' => $name],
+                                    '', '&', PHP_QUERY_RFC3986,
+                                ),
+                            ];
+                        })->values();
 
                     return [
                         'waste_date' => $date,
                         'transport_count' => $records->count(),
                         'company_count' => $companies->count(),
+                        'producer_count' => $producers->count(),
                         'waste_type_count' => $records->pluck('waste_code')->filter()->unique()->count(),
-                        'companies' => $companies,
+                        'producers' => $producers,
                     ];
                 })->values();
             return Inertia::render('AtikTakipDashboard', [
                 'weekCount' => (clone $week)->count(),
                 'weekRecords' => $weekRecords,
                 'weekUrl' => '/atik-takip/kayitlar?from='.$weekStart->toDateString().'&to='.$weekEnd->toDateString(),
+                'todayUrl' => '/atik-takip/kayitlar?from='.$today->toDateString().'&to='.$today->toDateString(),
                 'monthUrl' => '/atik-takip/kayitlar?from='.$monthStart.'&to='.$monthEnd,
             ]);
         })->name('waste.dashboard');
