@@ -131,7 +131,9 @@ class ImportLegacyOffers extends Command
                     'source_detail' => $sourceDetail === '' ? null : Str::limit($sourceDetail, 255, ''),
                     'inquiry_date' => $inquiryDate,
                     'sent_date' => null,
-                    'follow_up_date' => isset($headers['follow']) ? $this->dateValue($this->cell($sheet, $headers['follow'], $row)) : null,
+                    'follow_up_date' => $status === 'bekleniyor' && isset($headers['follow'])
+                        ? $this->dateValue($this->cell($sheet, $headers['follow'], $row))
+                        : null,
                     'status' => $status,
                     'net_amount' => $amount,
                     'contact_email' => $email,
