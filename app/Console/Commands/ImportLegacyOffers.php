@@ -186,9 +186,7 @@ class ImportLegacyOffers extends Command
         }
 
         if ($existingOfferMatches !== []) {
-            $this->components->error('Olası mükerrer portal kayıtları bulundu. Önce bunları inceleyin; güvenlik için hiçbir satır yazılmadı.');
-
-            return self::FAILURE;
+            $this->components->warn('Aynı firma/konu/tarihe sahip mevcut kayıtlar bulundu. Excel satırları, kararlaştırıldığı gibi ayrı kayıt olarak aktarılacak; mevcut kayıtlar değiştirilmez.');
         }
 
         $createdBy = $this->option('created-by')
