@@ -209,6 +209,7 @@ class ImportLegacyOffers extends Command
                 }
                 $now = now();
                 $offer['legacy_import_key'] = $offer['source_key'];
+                $offer['tags'] = json_encode($offer['tags'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                 unset($offer['source_key'], $offer['sheet'], $offer['row'], $offer['reference']);
                 DB::table('offers')->insert($offer + [
                     'preparer_id' => null,
