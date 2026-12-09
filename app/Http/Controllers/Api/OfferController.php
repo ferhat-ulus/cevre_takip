@@ -89,6 +89,9 @@ class OfferController extends Controller
         $values['id'] = $offer->id;
         $values['created_at'] = $offer->created_at?->toIso8601String();
         $values['updated_at'] = $offer->updated_at?->toIso8601String();
+        if ($offer->status !== 'bekleniyor') {
+            $values['follow_up_date'] = null;
+        }
         $snapshot = $offer->cdhs_pricing_snapshot;
         $firm = $offer->firm_id ? Firm::query()->find($offer->firm_id) : null;
         $profile = ($firm?->data ?? [])['profile'] ?? [];
@@ -251,6 +254,9 @@ class OfferController extends Controller
     private function validated(Request $request, ?Offer $offer = null): array
     {
         $isAdmin = $request->user()->role === 'admin';
+        if (in_array($request->input('status'), ['olumlu', 'olumsuz', 'iptal'], true)) {
+            $request->merge(['follow_up_date' => null]);
+        }
         if ($request->filled('contact_phone')) {
             $request->merge(['contact_phone' => $this->normalizeTurkishMobilePhone((string) $request->input('contact_phone'))]);
         }
@@ -313,7 +319,7 @@ class OfferController extends Controller
         if ($validated['source_type'] !== 'web' && blank($validated['source_detail'] ?? null)) {
             throw ValidationException::withMessages(['source_detail' => 'Seçilen ulaşım kaynağı için ad veya açıklama girin.']);
         }
-        if (!empty($validated['sent_date']) && empty($validated['follow_up_date'])) {
+        if ($validated['status'] === 'bekleniyor' && !empty($validated['sent_date']) && empty($validated['follow_up_date'])) {
             $validated['follow_up_date'] = CarbonImmutable::parse($validated['sent_date'])->addDays(7)->toDateString();
         }
 
@@ -443,7 +449,7 @@ class OfferController extends Controller
 
     private function serialize(Offer $offer, CarbonImmutable $today): array
     {
-        $followUpDate = $offer->follow_up_date?->toDateString();
+        $followUpDate = $offer->status === 'bekleniyor' ? $offer->follow_up_date?->toDateString() : null;
         $todayDate = $today->toDateString();
 
         return [
@@ -454,7 +460,7 @@ class OfferController extends Controller
             'note' => $offer->note,
             'tags' => $offer->tags ?? [], 'source_type' => $offer->source_type, 'source_detail' => $offer->source_detail,
             'inquiry_date' => $offer->inquiry_date?->toDateString(), 'sent_date' => $offer->sent_date?->toDateString(),
-            'follow_up_date' => $offer->follow_up_date?->toDateString(), 'preparer' => $offer->preparer?->name,
+            'follow_up_date' => $followUpDate, 'preparer' => $offer->preparer?->name,
             'status' => $offer->status, 'net_amount' => $offer->net_amount,
             'vat_amount' => $offer->net_amount === null ? null : round((float) $offer->net_amount * 0.20, 2),
             'gross_amount' => $offer->net_amount === null ? null : round((float) $offer->net_amount * 1.20, 2),
