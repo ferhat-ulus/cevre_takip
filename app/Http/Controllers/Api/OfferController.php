@@ -11,6 +11,8 @@ use App\Models\OfferRevisionHistory;
 use App\Models\User;
 use App\Services\ComplianceEngine;
 use App\Services\CdhsPricingCalculator;
+use App\Services\BusinessCalendar;
+use App\Services\OfferFollowUpScheduler;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -320,7 +322,9 @@ class OfferController extends Controller
             throw ValidationException::withMessages(['source_detail' => 'Seçilen ulaşım kaynağı için ad veya açıklama girin.']);
         }
         if ($validated['status'] === 'bekleniyor' && !empty($validated['sent_date']) && empty($validated['follow_up_date'])) {
-            $validated['follow_up_date'] = CarbonImmutable::parse($validated['sent_date'])->addDays(7)->toDateString();
+            $validated['follow_up_date'] = app(OfferFollowUpScheduler::class)
+                ->dueDate($validated['sent_date'], $validated['tags'])
+                ->toDateString();
         }
 
         $this->requireCompleteCustomerForPositive($validated);
@@ -411,6 +415,11 @@ class OfferController extends Controller
 
     private function formData(?array $offer = null, array $priceHistory = [], array $revisionHistory = []): array
     {
+        $calendarYear = CarbonImmutable::now(BusinessCalendar::TIMEZONE)->year;
+        if (!empty($offer['sent_date'])) {
+            $calendarYear = min($calendarYear, CarbonImmutable::parse($offer['sent_date'], BusinessCalendar::TIMEZONE)->year);
+        }
+        $calendarEndYear = max(CarbonImmutable::now(BusinessCalendar::TIMEZONE)->year, $calendarYear) + 2;
         $firms = Firm::query()->orderBy('id')->get(['id', 'data'])->map(function (Firm $firm) {
             $profile = $firm->data['profile'] ?? [];
             return [
@@ -435,7 +444,9 @@ class OfferController extends Controller
             'tags' => config('offer_tags'),
             'sourceOptions' => $this->sourceOptions(),
             'statusOptions' => $this->statusOptions(),
+            'followUpRules' => config('offer_follow_up'),
             'cdhsPricing' => app(CdhsPricingCalculator::class)->setup(),
+            'blockedDates' => app(BusinessCalendar::class)->blockedDates(max(2020, $calendarYear - 1), min(2100, $calendarEndYear)),
         ];
     }
 

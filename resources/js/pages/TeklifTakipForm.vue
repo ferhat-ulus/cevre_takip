@@ -4,7 +4,7 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-const props = defineProps({ offer: Object, priceHistory: Array, revisionHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, cdhsPricing: Object });
+const props = defineProps({ offer: Object, priceHistory: Array, revisionHistory: Array, firms: Array, preparers: Array, tags: Array, sourceOptions: Array, statusOptions: Array, cdhsPricing: Object, blockedDates: Array, followUpRules: Object });
 const page = usePage();
 const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const isEditing = computed(() => Boolean(props.offer?.id));
@@ -151,14 +151,27 @@ const legacyUpdatedAt = computed(() => {
     return updated > created + 1000 ? props.offer.updated_at : null;
 });
 
-const addDays = (date, count) => {
+const followUpBusinessDays = computed(() => (form.tags || []).some(tag => (props.followUpRules?.special_tags || []).includes(tag))
+    ? Number(props.followUpRules?.special_days || 3)
+    : Number(props.followUpRules?.default_days || 5));
+const addBusinessDays = (date, count) => {
     if (!date) return '';
-    const next = new Date(`${date}T12:00:00`);
-    next.setDate(next.getDate() + count);
-    return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+    const next = new Date(`${date}T00:00:00Z`);
+    let remaining = count;
+    while (remaining > 0) {
+        next.setUTCDate(next.getUTCDate() + 1);
+        const day = next.getUTCDay();
+        const value = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+        if (day === 0 || day === 6 || (props.blockedDates || []).includes(value)) continue;
+        remaining--;
+    }
+    return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
 };
 watch(() => form.sent_date, (date, previous) => {
-    if (!date || !previous || !followUpTouched.value) form.follow_up_date = date ? addDays(date, 7) : '';
+    if (!date || !previous || !followUpTouched.value) form.follow_up_date = date ? addBusinessDays(date, followUpBusinessDays.value) : '';
+});
+watch(() => (form.tags || []).join('|'), () => {
+    if (!followUpTouched.value && form.sent_date) form.follow_up_date = addBusinessDays(form.sent_date, followUpBusinessDays.value);
 });
 
 const chooseFirm = () => {
@@ -184,10 +197,10 @@ const setSentToday = () => {
     const now = new Date();
     form.sent_date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     followUpTouched.value = false;
-    form.follow_up_date = addDays(form.sent_date, 7);
+    form.follow_up_date = addBusinessDays(form.sent_date, followUpBusinessDays.value);
 };
 const saveOffer = () => {
-    if (form.sent_date && !form.follow_up_date) form.follow_up_date = addDays(form.sent_date, 7);
+    if (form.sent_date && !form.follow_up_date) form.follow_up_date = addBusinessDays(form.sent_date, followUpBusinessDays.value);
     if (isEditing.value) form.put(`/api/teklifler/${props.offer.id}`);
     else form.post('/api/teklifler');
 };
@@ -279,7 +292,7 @@ const useCdhsMinimum = () => {
                 <div class="mt-4 grid gap-3 sm:grid-cols-3">
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İlk temas tarihi *<input v-model="form.inquiry_date" type="date" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Teklif gönderim tarihi<input v-model="form.sent_date" type="date" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
-                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Sonraki takip tarihi<input v-model="form.follow_up_date" type="date" :min="form.sent_date || undefined" @input="followUpTouched = true" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><span v-if="form.sent_date" class="mt-1 block font-normal">Gönderimden 7 gün sonrası otomatik önerilir.</span></label>
+                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Sonraki takip tarihi<input v-model="form.follow_up_date" type="date" :min="form.sent_date || undefined" @input="followUpTouched = true" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><span v-if="form.sent_date" class="mt-1 block font-normal">{{ followUpBusinessDays }} iş günü sonra hatırlatma önerilir; hafta sonları ve resmî tatiller sayılmaz.</span></label>
                     <button v-if="!form.sent_date" type="button" class="text-left text-xs font-semibold text-brand-700 underline dark:text-brand-300" @click="setSentToday">Teklif bugün gönderildi olarak işaretle</button>
                     <label v-if="isAdmin" class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Teklifi hazırlayan kişi<select v-model="form.preparer_id" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option :value="null" disabled>Kişi seçin</option><option v-for="person in preparers" :key="person.id" :value="person.id">{{ person.name }}</option></select></label>
                 </div>
