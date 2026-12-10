@@ -106,7 +106,7 @@ const decide = (request, decision) => {
                 <div>
                     <p class="text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">Ulus Çevre</p>
                     <h1 class="mt-1 text-2xl font-extrabold">{{ sectionLabel }} · Muhasebe</h1>
-                    <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'Düzenli danışmanlık tesisleri için aylık asgari hizmet bedeli ve fatura takibi' : `${sectionLabel} kapsamındaki aylık vade ve tahsilat takibi` }}</p>
+                    <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'Düzenli danışmanlık tesisleri için aylık asgari hizmet bedeli ve fatura takibi' : section === 'project' ? 'Proje grubu: Karbon, KKDİK/GBF, Sıfır Atık, Su Ayakizi, SKDM ve STBDHS dâhil.' : `${sectionLabel} kapsamındaki aylık vade ve tahsilat takibi` }}</p>
                 </div>
                 <label class="text-sm text-slate-300">Dönem
                     <input :value="period" type="month" class="ml-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-white" @change="changePeriod">

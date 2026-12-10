@@ -22,6 +22,10 @@ class AccountingController extends Controller
     private const SERVICE_SECTIONS = [
         'cdhs' => 'ÇDHS',
         'ced_ptd' => 'ÇED-PTD',
+        'cys_csed_pir' => 'ÇYPS-ÇSED-PİRHS',
+        'kzcdhs' => 'KZÇDHS',
+        'waste_transport' => 'Atık Taşıma',
+        'd_class_treatment' => 'D SINIFI ATSHS',
         'tmgd' => 'TMGD',
         'project' => 'Proje',
     ];
