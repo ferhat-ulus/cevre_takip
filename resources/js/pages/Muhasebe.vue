@@ -43,6 +43,23 @@ const entry = useForm({
 const selectedFirmId = reactive({ value: props.firms[0]?.id || '' });
 const topicSelection = reactive({ permit_topic_keys: [], license_topic_keys: [] });
 const selectedFirm = computed(() => props.firms.find((firm) => String(firm.id) === String(selectedFirmId.value)) || null);
+const accountingFirmSearch = ref('');
+const accountingFirmSearchFocused = ref(false);
+const accountingFirmMatches = computed(() => {
+    const query = accountingFirmSearch.value.trim().toLocaleLowerCase('tr-TR');
+    if (query.length < 2) return [];
+    return props.firms.filter((firm) => firm.name.toLocaleLowerCase('tr-TR').includes(query)).slice(0, 10);
+});
+watch(() => entry.firm_id, (firmId) => {
+    if (!firmId) return;
+    accountingFirmSearch.value = props.firms.find((firm) => String(firm.id) === String(firmId))?.name || '';
+    accountingFirmSearchFocused.value = false;
+});
+const selectAccountingFirm = (firm) => {
+    entry.firm_id = firm.id;
+    accountingFirmSearch.value = firm.name;
+    accountingFirmSearchFocused.value = false;
+};
 const selectedCdhsFirm = computed(() => props.cdhsFirms.find((firm) => String(firm.id) === String(entry.firm_id)) || null);
 const selectedCdhsMinimum = computed(() => Number(selectedCdhsFirm.value?.pricing?.net_total || 0));
 const isSpecialCdhsAmountBelowMinimum = computed(() => props.section === 'cdhs' && selectedCdhsFirm.value?.pricing && entry.cdhs_pricing_mode === 'special' && Number(entry.net_amount || 0) + 0.001 < selectedCdhsMinimum.value);
@@ -100,7 +117,7 @@ const calculatedDueDate = computed(() => {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 });
 const changePeriod = (event) => router.get('/muhasebe', { period: event.target.value, section: props.section }, { preserveState: true, preserveScroll: true });
-const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => { entry.reset('firm_id', 'service_type', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note'); entry.service_type = props.section; entry.cdhs_pricing_mode = 'formula'; } });
+const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => { entry.reset('firm_id', 'service_type', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note'); accountingFirmSearch.value = ''; entry.service_type = props.section; entry.cdhs_pricing_mode = 'formula'; } });
 const saveCdhsSettings = (firm) => router.post(`/api/muhasebe/cdhs/${firm.id}/tercihler`, { ...cdhsSettings[firm.id], period: props.period }, { preserveScroll: true });
 const prepareCdhsReceivable = (firm) => {
     if (!firm.pricing) return;
@@ -147,7 +164,7 @@ const decide = (request, decision) => {
 
 <template>
     <Head title="Muhasebe" />
-    <div class="space-y-5 text-slate-100">
+    <div class="accounting-page space-y-5 text-slate-700 dark:text-slate-100">
         <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5 sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -229,12 +246,15 @@ const decide = (request, decision) => {
             <h2 class="text-lg font-bold">{{ sectionLabel }} · Aylık fatura / vade kaydı</h2>
             <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'ÇDHS tutarı yönetmelik asgari fiyatının altında olamaz. Ek-1/Ek-2 konuları için %5 ekleme uygulanır; liste dışı tesislerde alt sınır net asgari ücretin yarısıdır. Özel fiyat daha yüksek girilebilir.' : 'Ücreti bu hizmet için manuel belirleyin. Vade süresini gün olarak girin; son ödeme tarihi fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.' }}</p>
             <form class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="submitReceivable">
-                <label class="text-xs font-semibold text-slate-300">Tesis
-                    <select v-model="entry.firm_id" required class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
-                        <option value="" disabled>Tesis seçin</option>
-                        <option v-for="firm in firms" :key="firm.id" :value="firm.id">{{ firm.name }}</option>
-                    </select>
-                </label>
+                <div class="relative text-xs font-semibold text-slate-600 dark:text-slate-300" @focusout="event => { if (!event.currentTarget.contains(event.relatedTarget)) accountingFirmSearchFocused = false; }" @keydown.esc="accountingFirmSearchFocused = false">
+                    <label for="accounting-firm-search">Tesis</label>
+                    <input id="accounting-firm-search" v-model="accountingFirmSearch" required autocomplete="off" placeholder="Tesis adının bir kısmını yazın" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white" @focus="accountingFirmSearchFocused = true" @input="entry.firm_id = ''">
+                    <ul v-if="accountingFirmSearchFocused && accountingFirmSearch.trim().length >= 2" class="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-300 bg-white shadow-lg dark:border-slate-600 dark:bg-slate-800">
+                        <li v-for="firm in accountingFirmMatches" :key="firm.id"><button type="button" class="w-full px-3 py-2 text-left text-sm text-slate-800 hover:bg-slate-100 focus:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-700 dark:focus:bg-slate-700" @mousedown.prevent @click="selectAccountingFirm(firm)">{{ firm.name }}</button></li>
+                        <li v-if="!accountingFirmMatches.length" class="px-3 py-2 text-sm font-normal text-slate-500 dark:text-slate-400">Eşleşen tesis yok.</li>
+                    </ul>
+                    <p v-if="accountingFirmSearch && !entry.firm_id" class="mt-1 text-[11px] font-normal text-slate-500 dark:text-slate-400">Devam etmek için listeden bir tesis seçin.</p>
+                </div>
                 <label class="text-xs font-semibold text-slate-300">Hizmet ayı
                     <input v-model="entry.period_month" required type="month" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                 </label>
@@ -371,3 +391,58 @@ const decide = (request, decision) => {
         </section>
     </div>
 </template>
+
+<style>
+html:not(.dark) .accounting-page {
+    color: #334155;
+}
+
+html:not(.dark) .accounting-page [class~="bg-[#1e293b]"] {
+    background-color: #fff;
+}
+
+html:not(.dark) .accounting-page [class~="bg-slate-900/30"],
+html:not(.dark) .accounting-page [class~="bg-slate-900/40"] {
+    background-color: #f8fafc;
+}
+
+html:not(.dark) .accounting-page [class~="bg-slate-800/70"] {
+    background-color: #f1f5f9;
+}
+
+html:not(.dark) .accounting-page [class~="bg-slate-800"] {
+    background-color: #fff;
+}
+
+html:not(.dark) .accounting-page [class~="text-slate-100"] {
+    color: #0f172a;
+}
+
+html:not(.dark) .accounting-page [class~="text-slate-200"] {
+    color: #1e293b;
+}
+
+html:not(.dark) .accounting-page [class~="text-slate-300"] {
+    color: #334155;
+}
+
+html:not(.dark) .accounting-page [class~="text-slate-400"],
+html:not(.dark) .accounting-page [class~="text-slate-500"] {
+    color: #64748b;
+}
+
+html:not(.dark) .accounting-page [class~="border-slate-700"] {
+    border-color: #e2e8f0;
+}
+
+html:not(.dark) .accounting-page [class~="border-slate-600"] {
+    border-color: #cbd5e1;
+}
+
+html:not(.dark) .accounting-page input:not([type="checkbox"]),
+html:not(.dark) .accounting-page select,
+html:not(.dark) .accounting-page textarea {
+    color: #0f172a;
+    color-scheme: light;
+}
+</style>
