@@ -9,6 +9,7 @@ const page = usePage();
 const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const isEditing = computed(() => Boolean(props.offer?.id));
 const updateConfirmation = ref(false);
+const noteModalOpen = ref(false);
 const form = useForm(props.offer ? { ...props.offer } : {
     firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
     contact_name: '', contact_phone: '', contact_email: '', address: '', tags: [],
@@ -239,7 +240,7 @@ const useCdhsMinimum = () => {
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ulaşım şekli</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedSourceLabel }}</p></section>
                 <section><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Tekliflendiren kişi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ savedPreparerName }}</p></section>
                 <section class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Teklif tarihi</h3><p class="mt-1 text-sm font-medium text-slate-800 dark:text-slate-100">{{ formatDay(offer.sent_date) }}</p></section>
-                <section v-if="offer.note" class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Not</h3><p class="mt-1 whitespace-pre-wrap text-sm text-slate-800 dark:text-slate-100">{{ offer.note }}</p></section>
+                <section v-if="offer.note" class="sm:col-span-2"><h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Not</h3><button type="button" class="mt-1 text-sm font-semibold text-brand-700 underline dark:text-brand-300" @click="noteModalOpen = true">Kaydedilmiş notu aç</button></section>
             </div>
         </article>
 
@@ -283,7 +284,13 @@ const useCdhsMinimum = () => {
                     <label v-if="form.source_type !== 'web'" class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ sourceDetailLabel }}<input v-model="form.source_detail" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                 </div>
                 <p v-if="form.errors.source_detail" class="mt-2 text-xs text-rose-600">{{ form.errors.source_detail }}</p>
-                <label class="mt-4 block text-xs font-semibold text-slate-600 dark:text-slate-300">Teklif notu <span class="font-normal">(isteğe bağlı)</span><textarea v-model="form.note" maxlength="5000" rows="3" placeholder="Teklifle ilgili hatırlatmalar veya görüşme notu" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea><span class="mt-1 block text-right font-normal">{{ (form.note || '').length }}/5000</span></label>
+                <div class="mt-4 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div><p class="text-xs font-semibold text-slate-700 dark:text-slate-200">Teklif notu <span class="font-normal">(isteğe bağlı)</span></p><p class="mt-1 max-w-xl truncate text-xs text-slate-500 dark:text-slate-400">{{ form.note || 'Henüz not eklenmedi.' }}</p></div>
+                        <button type="button" class="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800" @click="noteModalOpen = true">{{ form.note ? 'Notu düzenle' : 'Not ekle' }}</button>
+                    </div>
+                    <p class="mt-2 text-right text-[11px] text-slate-500">{{ (form.note || '').length }}/5000</p>
+                </div>
                 <p v-if="form.errors.note" class="mt-2 text-xs text-rose-600">{{ form.errors.note }}</p>
             </section>
 
@@ -364,6 +371,13 @@ const useCdhsMinimum = () => {
                     <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-600" @click="updateConfirmation = false">Geri dön</button>
                     <button type="button" :disabled="!effectiveChangedFields.length || form.processing" class="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50" @click="updateConfirmation = false; saveOffer()">Güncellemeyi kaydet</button>
                 </div>
+            </section>
+        </div>
+        <div v-if="noteModalOpen" class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4" @click.self="noteModalOpen = false">
+            <section role="dialog" aria-modal="true" aria-labelledby="offer-note-title" class="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900" @keydown.esc="noteModalOpen = false">
+                <div class="flex items-start justify-between gap-3"><div><h2 id="offer-note-title" class="text-lg font-bold text-slate-900 dark:text-white">Teklif notu</h2><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Not, teklif kaydedildiğinde saklanır.</p></div><button type="button" aria-label="Pencereyi kapat" class="rounded-lg px-2 py-1 text-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" @click="noteModalOpen = false">×</button></div>
+                <textarea v-model="form.note" maxlength="5000" rows="8" autofocus placeholder="Teklifle ilgili hatırlatmalar veya görüşme notu" class="mt-4 w-full resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea>
+                <div class="mt-2 flex items-center justify-between gap-3"><span class="text-xs text-slate-500">{{ (form.note || '').length }}/5000</span><button type="button" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white" @click="noteModalOpen = false">Tamam</button></div>
             </section>
         </div>
     </div>
