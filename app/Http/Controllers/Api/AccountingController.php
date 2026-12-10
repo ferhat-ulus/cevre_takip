@@ -115,8 +115,10 @@ class AccountingController extends Controller
             && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
         $cdhsFirms = $firms->map(function (Firm $firm) use ($topicProfiles, $receivableByFirm, $pricingAvailable) {
             $topicProfile = $topicProfiles[$firm->id] ?? null;
+            $profile = $firm->data['profile'] ?? [];
             $regular = (bool) ($topicProfile?->regular_consulting ?? false);
-            $scope = $topicProfile?->cdhs_scope ?: 'other';
+            $environmentScope = trim((string) ($profile['izinKonusu'] ?? ''));
+            $scope = $this->cdhsScopeFromEnvironment($environmentScope);
             $pricing = null;
             if ($pricingAvailable) {
                 $pricing = app(\App\Services\CdhsPricingCalculator::class)->calculate(
@@ -132,6 +134,7 @@ class AccountingController extends Controller
                 'name' => $firm->data['name'] ?? 'İsimsiz tesis',
                 'regular_consulting' => $regular,
                 'cdhs_scope' => $scope,
+                'environment_scope' => $environmentScope,
                 'permit_topic_keys' => $topicProfile?->permit_topic_keys ?? [],
                 'license_topic_keys' => $topicProfile?->license_topic_keys ?? [],
                 'pricing' => $pricing ? [
@@ -178,7 +181,7 @@ class AccountingController extends Controller
                     'license_topic_keys' => $topicProfiles[$firm->id]?->license_topic_keys ?? [],
                 ],
                 'regular_consulting' => (bool) ($topicProfiles[$firm->id]?->regular_consulting ?? false),
-                'cdhs_scope' => $topicProfiles[$firm->id]?->cdhs_scope ?: 'other',
+                'cdhs_scope' => $this->cdhsScopeFromEnvironment((string) ($firm->data['profile']['izinKonusu'] ?? '')),
             ])->values(),
             'cdhsFirms' => $cdhsFirms,
             'cdhsTariffYear' => $pricingSetup['year'],
@@ -233,8 +236,9 @@ class AccountingController extends Controller
             $pricingYearAvailable = (int) substr($values['period_month'], 0, 4) === $pricingSetup['year']
                 && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
             if ($pricingYearAvailable) {
+                $scope = $this->cdhsScopeFromEnvironment((string) ($firm->data['profile']['izinKonusu'] ?? ''));
                 $minimum = $calculator->calculate(
-                    $topics->cdhs_scope ?: 'other',
+                    $scope,
                     $topics->permit_topic_keys ?? [],
                     $topics->license_topic_keys ?? [],
                 )['minimum_net_amount'];
@@ -278,10 +282,7 @@ class AccountingController extends Controller
 
     public function saveCdhsSettings(Request $request, string $firm)
     {
-        $values = $request->validate([
-            'regular_consulting' => ['required', 'boolean'],
-            'cdhs_scope' => ['required', Rule::in(['ek1', 'ek2', 'other'])],
-        ]);
+        $values = $request->validate(['regular_consulting' => ['required', 'boolean']]);
         $facility = Firm::query()->findOrFail($firm);
         $profile = $facility->data['profile'] ?? [];
         $topics = AccountingFirmTopics::query()->firstOrCreate(
@@ -289,10 +290,18 @@ class AccountingController extends Controller
             ['permit_topic_keys' => $profile['permitTopicKeys'] ?? [], 'license_topic_keys' => $profile['licenseTopicKeys'] ?? [], 'approved_at' => now()],
         );
         $topics->regular_consulting = $values['regular_consulting'];
-        $topics->cdhs_scope = $values['cdhs_scope'];
         $topics->save();
 
         return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $request->input('period', now('Europe/Istanbul')->format('Y-m'))])->with('success', 'ÇDHS danışmanlık tercihi kaydedildi.');
+    }
+
+    private function cdhsScopeFromEnvironment(string $value): string
+    {
+        $normalized = mb_strtoupper(trim($value), 'UTF-8');
+        if (str_contains($normalized, 'EK-1') || str_contains($normalized, 'EK 1')) return 'ek1';
+        if (str_contains($normalized, 'EK-2') || str_contains($normalized, 'EK 2')) return 'ek2';
+
+        return 'other';
     }
 
     public function storePayment(Request $request, AccountingReceivable $receivable)

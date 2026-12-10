@@ -58,14 +58,32 @@ watch(() => entry.firm_id, () => {
 
 const paymentForms = reactive({});
 const firmSearch = ref('');
+const cdhsListMode = ref('');
+const focusedCdhsFirmId = ref('');
 const cdhsSettings = reactive({});
 watch(() => props.cdhsFirms, (firms) => {
     Object.keys(cdhsSettings).forEach((key) => delete cdhsSettings[key]);
-    firms.forEach((firm) => { cdhsSettings[firm.id] = { regular_consulting: firm.regular_consulting, cdhs_scope: firm.cdhs_scope || 'other' }; });
+    firms.forEach((firm) => { cdhsSettings[firm.id] = { regular_consulting: firm.regular_consulting }; });
 }, { immediate: true });
-const visibleCdhsFirms = computed(() => props.cdhsFirms.filter((firm) => firm.name.toLocaleLowerCase('tr-TR').includes(firmSearch.value.toLocaleLowerCase('tr-TR'))));
+const filteredCdhsFirms = computed(() => {
+    const query = firmSearch.value.trim().toLocaleLowerCase('tr-TR');
+    return props.cdhsFirms.filter((firm) => {
+        if (cdhsListMode.value === 'regular' && !firm.regular_consulting) return false;
+        if (cdhsListMode.value === 'unprocessed' && firm.regular_consulting) return false;
+        if (cdhsListMode.value === 'selected' && String(firm.id) !== String(focusedCdhsFirmId.value)) return false;
+        if (!query && !cdhsListMode.value) return false;
+        return !query || firm.name.toLocaleLowerCase('tr-TR').includes(query);
+    });
+});
+const cdhsSearchSuggestions = computed(() => {
+    const query = firmSearch.value.trim().toLocaleLowerCase('tr-TR');
+    if (query.length < 2) return [];
+    return props.cdhsFirms.filter((firm) => firm.name.toLocaleLowerCase('tr-TR').includes(query)).slice(0, 8);
+});
 const cdhsSelectedCount = computed(() => props.cdhsFirms.filter((firm) => firm.regular_consulting).length);
 const cdhsSelectedTotal = (key) => props.cdhsFirms.filter((firm) => firm.regular_consulting).reduce((sum, firm) => sum + Number(firm.pricing?.[key] || 0), 0);
+const selectCdhsFirm = (firm) => { focusedCdhsFirmId.value = firm.id; cdhsListMode.value = 'selected'; firmSearch.value = firm.name; };
+const openCdhsList = (mode) => { cdhsListMode.value = mode; focusedCdhsFirmId.value = ''; firmSearch.value = ''; };
 const paymentForm = (record) => {
     if (!paymentForms[record.id]) paymentForms[record.id] = { paid_on: new Date().toISOString().slice(0, 10), net_amount: '', reference: '', note: '' };
     return paymentForms[record.id];
@@ -162,8 +180,13 @@ const decide = (request, decision) => {
 
         <section v-if="section === 'cdhs'" class="space-y-4 rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
-                <div><h2 class="text-lg font-bold">Düzenli ÇDHS danışmanlığı</h2><p class="mt-1 text-sm text-slate-400">Tesisleri seçip ek kapsamını belirleyin; tutarlar onaylı izin/lisans konularına göre hesaplanır.</p></div>
-                <label class="text-xs text-slate-400">Tesis ara<input v-model="firmSearch" placeholder="Unvan ara" class="mt-1 block w-56 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                <div><h2 class="text-lg font-bold">ÇDHS fiyatlandırması</h2><p class="mt-1 text-sm text-slate-400">Ek kapsamı Çevre Takip tesis profilinden alınır. Fiyat ayrıntılarını tesis seçerek veya listeleri açarak görüntüleyin.</p></div>
+                <div class="relative w-full sm:w-72">
+                    <label class="text-xs text-slate-400">Tesis ara<input v-model="firmSearch" placeholder="Unvanın bir kısmını yazın" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white" @focus="cdhsListMode = ''"></label>
+                    <div v-if="cdhsSearchSuggestions.length" class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 shadow-xl">
+                        <button v-for="firm in cdhsSearchSuggestions" :key="firm.id" type="button" class="block w-full px-3 py-2 text-left text-sm text-slate-100 hover:bg-slate-700" @click="selectCdhsFirm(firm)">{{ firm.name }}</button>
+                    </div>
+                </div>
             </div>
             <div v-if="cdhsPricingAvailable" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div v-for="card in [
@@ -174,29 +197,31 @@ const decide = (request, decision) => {
                     { label: 'Toplam · KDV dâhil', value: cdhsSelectedTotal('gross_total'), money: true },
                 ]" :key="card.label" class="rounded-lg border border-slate-700 bg-slate-900/30 p-3"><p class="text-[11px] text-slate-400">{{ card.label }}</p><p class="mt-1 font-bold">{{ card.money ? money(card.value) : card.value }}</p></div>
             </div>
-            <div class="overflow-x-auto rounded-xl border border-slate-700">
-                <table class="min-w-[1350px] w-full text-left text-xs">
-                    <thead class="bg-slate-900/40 text-[10px] uppercase tracking-wide text-slate-400"><tr><th class="p-3">Tesis</th><th class="p-3">Düzenli</th><th class="p-3">Ek kapsam</th><th class="p-3">Asgari ücret</th><th class="p-3">Belge bedeli %5</th><th class="p-3">Toplam · KDV hariç</th><th class="p-3">KDV</th><th class="p-3">Toplam + KDV</th><th class="p-3">Aylık fatura / vade</th><th class="p-3">İşlem</th></tr></thead>
-                    <tbody class="divide-y divide-slate-700">
-                        <tr v-for="firm in visibleCdhsFirms" :key="firm.id" class="align-top">
-                            <td class="max-w-72 p-3 font-semibold text-slate-100">{{ firm.name }}<details v-if="firm.regular_consulting && firm.pricing?.document_fee_lines?.length" class="mt-1 font-normal"><summary class="cursor-pointer text-[10px] text-indigo-300">Belge bedeli dökümü</summary><p v-for="line in firm.pricing.document_fee_lines" :key="line.label" class="mt-1 text-[10px] text-slate-400">{{ line.label }} · {{ money(line.unit_net_fee) }} × %5 = {{ money(line.amount) }}</p></details></td>
-                            <td class="p-3"><input v-model="cdhsSettings[firm.id].regular_consulting" type="checkbox" aria-label="Düzenli danışmanlık verilen tesis" class="rounded border-slate-500 bg-slate-800 text-emerald-500"></td>
-                            <td class="p-3"><select v-model="cdhsSettings[firm.id].cdhs_scope" :disabled="!cdhsSettings[firm.id].regular_consulting" class="rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-white disabled:opacity-50"><option value="ek1">Ek-1</option><option value="ek2">Ek-2</option><option value="other">Diğer</option></select></td>
-                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.minimum_wage_amount) : firm.regular_consulting && firm.cdhs_scope === 'other' ? 'Manuel fiyat' : '—' }}</td>
-                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? (firm.cdhs_scope === 'other' ? 'Uygulanmaz' : money(firm.pricing.document_fee_amount)) : '—' }}</td>
-                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.net_total) : firm.regular_consulting && firm.cdhs_scope === 'other' ? (firm.receivable ? money(firm.receivable.net_amount) : 'Manuel kayıt') : '—' }}</td>
-                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.vat_amount) : firm.regular_consulting && firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.vat_amount) : '—' }}</td>
-                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.gross_total) : firm.regular_consulting && firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.gross_amount) : '—' }}</td>
-                            <td class="p-3">
-                                <template v-if="firm.receivable"><p class="font-semibold">{{ firm.receivable.invoice_issued ? `Fatura ${firm.receivable.invoice_number || 'kesildi'}` : 'Vade kaydı' }}</p><p class="mt-1 text-slate-400">{{ firm.receivable.invoice_date ? day(firm.receivable.invoice_date) : 'Fatura tarihi yok' }} · Vade {{ firm.receivable.due_days ?? '—' }} gün · Son ödeme {{ firm.receivable.due_date ? day(firm.receivable.due_date) : '—' }}</p><p class="text-slate-300">{{ money(firm.receivable.net_amount) }} + KDV {{ money(firm.receivable.vat_amount) }}</p><p class="text-emerald-300">Tahsil {{ money(firm.receivable.paid_net) }} · Kalan {{ money(firm.receivable.remaining_net) }}</p></template>
-                                <span v-else class="text-slate-500">Kayıt yok</span>
-                            </td>
-                            <td class="p-3"><div class="flex min-w-36 flex-col gap-1.5"><button class="rounded border border-slate-600 px-2 py-1.5 font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-2 py-1.5 font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-2 py-1.5 font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-2 py-1.5 font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div></td>
-                        </tr>
-                        <tr v-if="!visibleCdhsFirms.length"><td colspan="10" class="p-6 text-center text-slate-400">Aramayla eşleşen tesis bulunamadı.</td></tr>
-                    </tbody>
-                </table>
+            <div class="flex flex-wrap gap-2 border-b border-slate-700 pb-3">
+                <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'regular' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('regular')">Düzenli tesisler <span class="ml-1 opacity-75">{{ cdhsSelectedCount }}</span></button>
+                <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'unprocessed' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('unprocessed')">İşlenmemiş tesisler <span class="ml-1 opacity-75">{{ cdhsFirms.length - cdhsSelectedCount }}</span></button>
+                <button v-if="cdhsListMode" type="button" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-400 hover:bg-slate-800" @click="cdhsListMode = ''; focusedCdhsFirmId = ''; firmSearch = ''">Listeyi kapat</button>
             </div>
+            <div v-if="cdhsListMode" class="space-y-3">
+                <p class="text-xs text-slate-400">{{ cdhsListMode === 'regular' ? 'Düzenli ÇDHS hizmeti işaretlenmiş tesisler.' : cdhsListMode === 'unprocessed' ? 'Düzenli ÇDHS hizmeti henüz işaretlenmemiş tesisler.' : 'Seçilen tesisin fiyat ve vade bilgileri.' }}</p>
+                <article v-for="firm in filteredCdhsFirms" :key="firm.id" class="min-w-0 rounded-xl border border-slate-700 bg-slate-900/30 p-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1"><h3 class="break-words font-bold text-slate-100">{{ firm.name }}</h3><div class="mt-1 flex flex-wrap items-center gap-2 text-xs"><span :class="['rounded-full px-2 py-1 font-semibold', firm.environment_scope ? 'bg-indigo-500/10 text-indigo-200' : 'bg-amber-500/10 text-amber-200']">{{ firm.environment_scope || 'Ek kapsam belirtilmemiş' }}</span><span class="text-slate-500">Çevre Takip’ten</span><details v-if="firm.regular_consulting && firm.pricing?.document_fee_lines?.length" class="font-normal"><summary class="cursor-pointer text-indigo-300">Belge bedeli dökümü</summary><p v-for="line in firm.pricing.document_fee_lines" :key="line.label" class="mt-1 text-[11px] text-slate-400">{{ line.label }} · {{ money(line.unit_net_fee) }} × %5 = {{ money(line.amount) }}</p></details></div></div>
+                        <label class="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-300"><input v-model="cdhsSettings[firm.id].regular_consulting" type="checkbox" aria-label="Düzenli danışmanlık verilen tesis" class="rounded border-slate-500 bg-slate-800 text-emerald-500">Düzenli ÇDHS</label>
+                    </div>
+                    <div v-if="firm.regular_consulting" class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+                        <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Asgari ücret</p><p class="mt-1 text-sm font-semibold">{{ firm.pricing ? money(firm.pricing.minimum_wage_amount) : '—' }}</p></div>
+                        <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Belge bedeli %5</p><p class="mt-1 text-sm font-semibold">{{ firm.cdhs_scope === 'other' ? 'Uygulanmaz' : firm.pricing ? money(firm.pricing.document_fee_amount) : '—' }}</p></div>
+                        <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Toplam · KDV hariç</p><p class="mt-1 text-sm font-bold">{{ firm.pricing ? money(firm.pricing.net_total) : firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.net_amount) : '—' }}</p></div>
+                        <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">KDV %20</p><p class="mt-1 text-sm font-semibold">{{ firm.pricing ? money(firm.pricing.vat_amount) : firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.vat_amount) : '—' }}</p></div>
+                        <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Toplam + KDV</p><p class="mt-1 text-sm font-bold">{{ firm.pricing ? money(firm.pricing.gross_total) : firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.gross_amount) : '—' }}</p></div>
+                    </div>
+                    <div v-if="firm.regular_consulting && firm.receivable" class="mt-3 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"><strong>{{ firm.receivable.invoice_issued ? `Fatura ${firm.receivable.invoice_number || 'kesildi'}` : 'Vade kaydı' }}</strong> · {{ firm.receivable.invoice_date ? day(firm.receivable.invoice_date) : 'Fatura tarihi yok' }} · Vade {{ firm.receivable.due_days ?? '—' }} gün · Son ödeme {{ firm.receivable.due_date ? day(firm.receivable.due_date) : '—' }}<p class="mt-1 text-emerald-300">Tahsil {{ money(firm.receivable.paid_net) }} · Kalan {{ money(firm.receivable.remaining_net) }}</p></div>
+                    <div class="mt-3 flex flex-wrap items-center gap-2"><button class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div>
+                </article>
+                <div v-if="!filteredCdhsFirms.length" class="rounded-lg border border-dashed border-slate-600 p-6 text-center text-sm text-slate-400">Bu listede eşleşen tesis yok.</div>
+            </div>
+            <div v-else class="rounded-lg border border-dashed border-slate-600 p-5 text-center text-sm text-slate-400">Tesis fiyatlarını görmek için adını arayın veya yukarıdaki listelerden birini açın.</div>
         </section>
 
         <section id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
