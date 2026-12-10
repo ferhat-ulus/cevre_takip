@@ -38,16 +38,23 @@ const statusClass = (status) => ({
 
 const entry = useForm({
     firm_id: '', period_month: props.period, service_type: props.section, due_days: '', net_amount: '',
-    invoice_issued: false, invoice_number: '', invoice_date: '', note: '',
+    invoice_issued: false, invoice_number: '', invoice_date: '', note: '', cdhs_pricing_mode: 'formula',
 });
 const selectedFirmId = reactive({ value: props.firms[0]?.id || '' });
 const topicSelection = reactive({ permit_topic_keys: [], license_topic_keys: [] });
 const selectedFirm = computed(() => props.firms.find((firm) => String(firm.id) === String(selectedFirmId.value)) || null);
+const selectedCdhsFirm = computed(() => props.cdhsFirms.find((firm) => String(firm.id) === String(entry.firm_id)) || null);
+const selectedCdhsMinimum = computed(() => Number(selectedCdhsFirm.value?.pricing?.net_total || 0));
+const isSpecialCdhsAmountBelowMinimum = computed(() => props.section === 'cdhs' && selectedCdhsFirm.value?.pricing && entry.cdhs_pricing_mode === 'special' && Number(entry.net_amount || 0) + 0.001 < selectedCdhsMinimum.value);
 watch(selectedFirm, (firm) => {
     topicSelection.permit_topic_keys = [...(firm?.topics?.permit_topic_keys || [])];
     topicSelection.license_topic_keys = [...(firm?.topics?.license_topic_keys || [])];
 }, { immediate: true });
-watch(() => props.section, (section) => { entry.service_type = section; }, { immediate: true });
+watch(() => props.section, (section) => { entry.service_type = section; entry.cdhs_pricing_mode = 'formula'; }, { immediate: true });
+watch(() => entry.firm_id, () => {
+    if (props.section !== 'cdhs') return;
+    entry.net_amount = entry.cdhs_pricing_mode === 'formula' ? (selectedCdhsFirm.value?.pricing?.net_total || '') : '';
+});
 
 const paymentForms = reactive({});
 const firmSearch = ref('');
@@ -75,7 +82,7 @@ const calculatedDueDate = computed(() => {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 });
 const changePeriod = (event) => router.get('/muhasebe', { period: event.target.value, section: props.section }, { preserveState: true, preserveScroll: true });
-const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => { entry.reset('firm_id', 'service_type', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note'); entry.service_type = props.section; } });
+const submitReceivable = () => entry.post('/api/muhasebe/vadeler', { preserveScroll: true, onSuccess: () => { entry.reset('firm_id', 'service_type', 'due_days', 'net_amount', 'invoice_issued', 'invoice_number', 'invoice_date', 'note'); entry.service_type = props.section; entry.cdhs_pricing_mode = 'formula'; } });
 const saveCdhsSettings = (firm) => router.post(`/api/muhasebe/cdhs/${firm.id}/tercihler`, { ...cdhsSettings[firm.id], period: props.period }, { preserveScroll: true });
 const prepareCdhsReceivable = (firm) => {
     if (!firm.pricing) return;
@@ -83,7 +90,29 @@ const prepareCdhsReceivable = (firm) => {
     entry.service_type = 'cdhs';
     entry.period_month = props.period;
     entry.net_amount = firm.pricing.net_total;
+    entry.cdhs_pricing_mode = 'formula';
     document.getElementById('accounting-monthly-entry')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+const prepareCdhsSpecialPrice = (firm) => {
+    if (!firm.pricing) return;
+    entry.firm_id = firm.id;
+    entry.service_type = 'cdhs';
+    entry.period_month = props.period;
+    entry.cdhs_pricing_mode = 'special';
+    entry.net_amount = '';
+    document.getElementById('accounting-monthly-entry')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+const prepareCdhsManualReceivable = (firm) => {
+    entry.firm_id = firm.id;
+    entry.service_type = 'cdhs';
+    entry.period_month = props.period;
+    entry.cdhs_pricing_mode = 'formula';
+    entry.net_amount = '';
+    document.getElementById('accounting-monthly-entry')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+const setCdhsPricingMode = (mode) => {
+    entry.cdhs_pricing_mode = mode;
+    entry.net_amount = mode === 'formula' ? (selectedCdhsFirm.value?.pricing?.net_total || '') : '';
 };
 const submitPayment = (record) => router.post(`/api/muhasebe/vadeler/${record.id}/tahsilatlar`, paymentForm(record), { preserveScroll: true, onSuccess: () => { paymentForms[record.id].net_amount = ''; paymentForms[record.id].reference = ''; paymentForms[record.id].note = ''; } });
 const submitTopicProposal = () => router.post('/api/muhasebe/konu-degisikligi', {
@@ -106,7 +135,7 @@ const decide = (request, decision) => {
                 <div>
                     <p class="text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">Ulus Çevre</p>
                     <h1 class="mt-1 text-2xl font-extrabold">{{ sectionLabel }} · Muhasebe</h1>
-                    <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'Düzenli danışmanlık tesisleri için aylık asgari hizmet bedeli ve fatura takibi' : section === 'project' ? 'Proje grubu: Karbon, KKDİK/GBF, Sıfır Atık, Su Ayakizi, SKDM ve STBDHS dâhil.' : `${sectionLabel} kapsamındaki aylık vade ve tahsilat takibi` }}</p>
+                    <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'Yönetmelik asgari bedeli: Ek-1 için net asgari ücretin %75’i, Ek-2 için %50’si ve izin/lisans konularının ayrı ayrı %5’i; liste dışı tesisler için net asgari ücretin en az %50’si. Daha yüksek özel fiyat girebilirsiniz.' : section === 'project' ? 'Proje grubu: Karbon, KKDİK/GBF, Sıfır Atık, Su Ayakizi, SKDM ve STBDHS dâhil.' : `${sectionLabel} tutarları manuel belirlenir; aylık vade ve tahsilat takibi burada yapılır.` }}</p>
                 </div>
                 <label class="text-sm text-slate-300">Dönem
                     <input :value="period" type="month" class="ml-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-white" @change="changePeriod">
@@ -153,16 +182,16 @@ const decide = (request, decision) => {
                             <td class="max-w-72 p-3 font-semibold text-slate-100">{{ firm.name }}<details v-if="firm.regular_consulting && firm.pricing?.document_fee_lines?.length" class="mt-1 font-normal"><summary class="cursor-pointer text-[10px] text-indigo-300">Belge bedeli dökümü</summary><p v-for="line in firm.pricing.document_fee_lines" :key="line.label" class="mt-1 text-[10px] text-slate-400">{{ line.label }} · {{ money(line.unit_net_fee) }} × %5 = {{ money(line.amount) }}</p></details></td>
                             <td class="p-3"><input v-model="cdhsSettings[firm.id].regular_consulting" type="checkbox" aria-label="Düzenli danışmanlık verilen tesis" class="rounded border-slate-500 bg-slate-800 text-emerald-500"></td>
                             <td class="p-3"><select v-model="cdhsSettings[firm.id].cdhs_scope" :disabled="!cdhsSettings[firm.id].regular_consulting" class="rounded-lg border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-white disabled:opacity-50"><option value="ek1">Ek-1</option><option value="ek2">Ek-2</option><option value="other">Diğer</option></select></td>
-                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.minimum_wage_amount) : '—' }}</td>
-                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.document_fee_amount) : '—' }}</td>
-                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.net_total) : '—' }}</td>
-                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.vat_amount) : '—' }}</td>
-                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.gross_total) : '—' }}</td>
+                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.minimum_wage_amount) : firm.regular_consulting && firm.cdhs_scope === 'other' ? 'Manuel fiyat' : '—' }}</td>
+                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? (firm.cdhs_scope === 'other' ? 'Uygulanmaz' : money(firm.pricing.document_fee_amount)) : '—' }}</td>
+                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.net_total) : firm.regular_consulting && firm.cdhs_scope === 'other' ? (firm.receivable ? money(firm.receivable.net_amount) : 'Manuel kayıt') : '—' }}</td>
+                            <td class="p-3">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.vat_amount) : firm.regular_consulting && firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.vat_amount) : '—' }}</td>
+                            <td class="p-3 font-bold">{{ firm.regular_consulting && firm.pricing ? money(firm.pricing.gross_total) : firm.regular_consulting && firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.gross_amount) : '—' }}</td>
                             <td class="p-3">
                                 <template v-if="firm.receivable"><p class="font-semibold">{{ firm.receivable.invoice_issued ? `Fatura ${firm.receivable.invoice_number || 'kesildi'}` : 'Vade kaydı' }}</p><p class="mt-1 text-slate-400">{{ firm.receivable.invoice_date ? day(firm.receivable.invoice_date) : 'Fatura tarihi yok' }} · Vade {{ firm.receivable.due_days ?? '—' }} gün · Son ödeme {{ firm.receivable.due_date ? day(firm.receivable.due_date) : '—' }}</p><p class="text-slate-300">{{ money(firm.receivable.net_amount) }} + KDV {{ money(firm.receivable.vat_amount) }}</p><p class="text-emerald-300">Tahsil {{ money(firm.receivable.paid_net) }} · Kalan {{ money(firm.receivable.remaining_net) }}</p></template>
                                 <span v-else class="text-slate-500">Kayıt yok</span>
                             </td>
-                            <td class="p-3"><div class="flex min-w-32 flex-col gap-1.5"><button class="rounded border border-slate-600 px-2 py-1.5 font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><button v-if="firm.regular_consulting && firm.pricing && !firm.receivable" class="rounded bg-emerald-700 px-2 py-1.5 font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Aylık kayıt aç</button></div></td>
+                            <td class="p-3"><div class="flex min-w-36 flex-col gap-1.5"><button class="rounded border border-slate-600 px-2 py-1.5 font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-2 py-1.5 font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-2 py-1.5 font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-2 py-1.5 font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div></td>
                         </tr>
                         <tr v-if="!visibleCdhsFirms.length"><td colspan="10" class="p-6 text-center text-slate-400">Aramayla eşleşen tesis bulunamadı.</td></tr>
                     </tbody>
@@ -172,7 +201,7 @@ const decide = (request, decision) => {
 
         <section id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <h2 class="text-lg font-bold">{{ sectionLabel }} · Aylık fatura / vade kaydı</h2>
-            <p class="mt-1 text-sm text-slate-400">Vade süresini gün olarak girin. Son ödeme tarihi, fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.</p>
+            <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'ÇDHS tutarı yönetmelik asgari fiyatının altında olamaz. Ek-1/Ek-2 konuları için %5 ekleme uygulanır; liste dışı tesislerde alt sınır net asgari ücretin yarısıdır. Özel fiyat daha yüksek girilebilir.' : 'Ücreti bu hizmet için manuel belirleyin. Vade süresini gün olarak girin; son ödeme tarihi fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.' }}</p>
             <form class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="submitReceivable">
                 <label class="text-xs font-semibold text-slate-300">Tesis
                     <select v-model="entry.firm_id" required class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
@@ -186,9 +215,22 @@ const decide = (request, decision) => {
                 <label class="text-xs font-semibold text-slate-300">Vade süresi (gün)
                     <input v-model="entry.due_days" required min="0" max="3650" step="1" type="number" placeholder="Örn. 30" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                 </label>
-                <label class="text-xs font-semibold text-slate-300">Aylık tutar (KDV hariç)
-                    <input v-model="entry.net_amount" required min="0.01" step="0.01" type="number" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
-                </label>
+                <div class="text-xs font-semibold text-slate-300">
+                    <template v-if="section === 'cdhs' && selectedCdhsFirm?.pricing">
+                        <span>ÇDHS fiyatlandırması</span>
+                        <div class="mt-1 flex gap-2">
+                            <button type="button" :class="['rounded-lg border px-3 py-2', entry.cdhs_pricing_mode === 'formula' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-200' : 'border-slate-600 text-slate-300']" @click="setCdhsPricingMode('formula')">Yönetmelik asgari tutarı</button>
+                            <button type="button" :class="['rounded-lg border px-3 py-2', entry.cdhs_pricing_mode === 'special' ? 'border-indigo-400 bg-indigo-500/10 text-indigo-200' : 'border-slate-600 text-slate-300']" @click="setCdhsPricingMode('special')">Özel fiyat gir</button>
+                        </div>
+                        <span class="mt-2 block text-[11px] font-normal text-slate-400">Bakanlık alt sınırı: {{ money(selectedCdhsMinimum) }} (KDV hariç)</span>
+                        <input v-model="entry.net_amount" required min="0.01" step="0.01" type="number" :readonly="entry.cdhs_pricing_mode === 'formula'" :class="['mt-1 w-full rounded-lg border bg-slate-800 px-3 py-2 text-sm text-white', entry.cdhs_pricing_mode === 'formula' ? 'border-slate-700 opacity-80' : 'border-slate-600']" :placeholder="entry.cdhs_pricing_mode === 'special' ? 'Alt sınırın üzerinde özel tutar' : 'Yönetmelik asgari tutarı'">
+                        <span v-if="entry.cdhs_pricing_mode === 'special' && isSpecialCdhsAmountBelowMinimum" class="mt-1 block font-normal text-rose-300">Özel fiyat, Bakanlık alt sınırından düşük olamaz.</span>
+                    </template>
+                    <template v-else>
+                        <span>{{ section === 'cdhs' ? 'Manuel tutar (KDV hariç)' : 'Aylık tutar (KDV hariç)' }}</span>
+                        <input v-model="entry.net_amount" required min="0.01" step="0.01" type="number" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
+                    </template>
+                </div>
                 <label class="flex items-center gap-2 text-sm text-slate-300 lg:col-span-4">
                     <input v-model="entry.invoice_issued" type="checkbox" class="rounded border-slate-500 bg-slate-800 text-emerald-500">
                     Fatura kesildi
@@ -208,7 +250,7 @@ const decide = (request, decision) => {
                 <p v-if="entry.errors.firm_id || entry.errors.period_month || entry.errors.due_days || entry.errors.net_amount || entry.errors.invoice_date" class="text-sm text-rose-300 lg:col-span-4">{{ entry.errors.firm_id || entry.errors.period_month || entry.errors.due_days || entry.errors.net_amount || entry.errors.invoice_date }}</p>
                 <div class="flex flex-wrap items-center justify-between gap-3 lg:col-span-4">
                     <p class="text-xs text-slate-400">KDV %20 · KDV dâhil tutar: {{ money(Number(entry.net_amount || 0) * 1.2) }}</p>
-                    <button :disabled="entry.processing" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">Vade kaydet</button>
+                    <button :disabled="entry.processing || isSpecialCdhsAmountBelowMinimum" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">Vade kaydet</button>
                 </div>
             </form>
         </section>
@@ -221,7 +263,7 @@ const decide = (request, decision) => {
             <div v-else class="space-y-3">
                 <article v-for="record in receivables" :key="record.id" class="rounded-xl border border-slate-700 bg-slate-900/30 p-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div class="min-w-0"><h3 class="break-words font-bold">{{ record.firm_name }}</h3><p class="mt-1 text-xs text-slate-400">{{ record.invoice_date ? `Fatura kesim: ${day(record.invoice_date)} · ` : '' }}Vade {{ record.due_days === null ? 'süresi belirtilmemiş' : `${record.due_days} gün` }} · Son ödeme {{ record.due_date ? day(record.due_date) : 'fatura kesilince hesaplanacak' }} · {{ record.invoice_issued ? `Fatura ${record.invoice_number || ''}` : 'Fatura bilgisi girilmedi' }}</p></div>
+                        <div class="min-w-0"><h3 class="break-words font-bold">{{ record.firm_name }}</h3><p v-if="record.cdhs_pricing_mode === 'special'" class="mt-1 text-xs font-semibold text-indigo-300">Özel ÇDHS fiyatı · Bakanlık alt sınırı {{ money(record.statutory_minimum_net_amount) }} (KDV hariç)</p><p class="mt-1 text-xs text-slate-400">{{ record.invoice_date ? `Fatura kesim: ${day(record.invoice_date)} · ` : '' }}Vade {{ record.due_days === null ? 'süresi belirtilmemiş' : `${record.due_days} gün` }} · Son ödeme {{ record.due_date ? day(record.due_date) : 'fatura kesilince hesaplanacak' }} · {{ record.invoice_issued ? `Fatura ${record.invoice_number || ''}` : 'Fatura bilgisi girilmedi' }}</p></div>
                         <span :class="['rounded-full px-3 py-1 text-xs font-bold', statusClass(record.status)]">{{ statusLabel(record.status) }}</span>
                     </div>
                     <div class="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-5">

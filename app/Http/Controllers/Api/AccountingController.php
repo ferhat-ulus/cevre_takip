@@ -92,6 +92,10 @@ class AccountingController extends Controller
                 'invoice_number' => $record->invoice_number,
                 'invoice_date' => $record->invoice_date?->format('Y-m-d'),
                 'note' => $record->note,
+                'cdhs_pricing_mode' => $record->tariff_snapshot['cdhs_pricing_mode'] ?? null,
+                'statutory_minimum_net_amount' => isset($record->tariff_snapshot['statutory_minimum_net_amount'])
+                    ? (float) $record->tariff_snapshot['statutory_minimum_net_amount']
+                    : null,
                 'payments' => $record->payments->map(fn (AccountingPayment $payment) => [
                     'id' => $payment->id,
                     'paid_on' => $payment->paid_on?->format('Y-m-d'),
@@ -114,7 +118,7 @@ class AccountingController extends Controller
             $regular = (bool) ($topicProfile?->regular_consulting ?? false);
             $scope = $topicProfile?->cdhs_scope ?: 'other';
             $pricing = null;
-            if ($regular && $pricingAvailable) {
+            if ($pricingAvailable) {
                 $pricing = app(\App\Services\CdhsPricingCalculator::class)->calculate(
                     $scope,
                     $topicProfile?->permit_topic_keys ?? [],
@@ -205,6 +209,7 @@ class AccountingController extends Controller
             'service_type' => ['required', Rule::in(array_keys(self::SERVICE_SECTIONS))],
             'due_days' => ['required', 'integer', 'min:0', 'max:3650'],
             'net_amount' => ['required', 'numeric', 'min:0.01', 'max:999999999999.99'],
+            'cdhs_pricing_mode' => ['nullable', Rule::in(['formula', 'special'])],
             'invoice_issued' => ['required', 'boolean'],
             'invoice_number' => ['nullable', 'string', 'max:100', 'required_if:invoice_issued,true'],
             'invoice_date' => ['nullable', 'date_format:Y-m-d', 'required_if:invoice_issued,true'],
@@ -216,6 +221,33 @@ class AccountingController extends Controller
             ['firm_id' => $firm->id],
             ['permit_topic_keys' => $firm->data['profile']['permitTopicKeys'] ?? [], 'license_topic_keys' => $firm->data['profile']['licenseTopicKeys'] ?? [], 'approved_at' => now()],
         );
+        $netAmount = round((float) $values['net_amount'], 2);
+        $tariffSnapshot = [
+            'permit_topic_keys' => $topics->permit_topic_keys ?? [],
+            'license_topic_keys' => $topics->license_topic_keys ?? [],
+            'snapshot_at' => now()->toIso8601String(),
+        ];
+        if ($values['service_type'] === 'cdhs') {
+            $calculator = app(\App\Services\CdhsPricingCalculator::class);
+            $pricingSetup = $calculator->setup();
+            $pricingYearAvailable = (int) substr($values['period_month'], 0, 4) === $pricingSetup['year']
+                && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
+            if ($pricingYearAvailable) {
+                $minimum = $calculator->calculate(
+                    $topics->cdhs_scope ?: 'other',
+                    $topics->permit_topic_keys ?? [],
+                    $topics->license_topic_keys ?? [],
+                )['minimum_net_amount'];
+                $pricingMode = $values['cdhs_pricing_mode'] ?? 'formula';
+                if ($pricingMode === 'formula') {
+                    $netAmount = (float) $minimum;
+                } elseif ($netAmount + 0.001 < (float) $minimum) {
+                    throw ValidationException::withMessages(['net_amount' => 'Özel ÇDHS fiyatı, Bakanlık formülünün belirlediği alt sınırdan düşük olamaz.']);
+                }
+                $tariffSnapshot['cdhs_pricing_mode'] = $pricingMode;
+                $tariffSnapshot['statutory_minimum_net_amount'] = (float) $minimum;
+            }
+        }
         try {
             AccountingReceivable::create([
                 'firm_id' => $firm->id,
@@ -225,16 +257,12 @@ class AccountingController extends Controller
                 'due_date' => $values['invoice_issued'] && !empty($values['invoice_date'])
                     ? CarbonImmutable::createFromFormat('Y-m-d', $values['invoice_date'])->addDays((int) $values['due_days'])->toDateString()
                     : null,
-                'net_amount' => round((float) $values['net_amount'], 2),
+                'net_amount' => $netAmount,
                 'vat_rate' => 20,
                 'invoice_issued' => $values['invoice_issued'],
                 'invoice_number' => $values['invoice_issued'] ? ($values['invoice_number'] ?? null) : null,
                 'invoice_date' => $values['invoice_issued'] ? ($values['invoice_date'] ?? null) : null,
-                'tariff_snapshot' => [
-                    'permit_topic_keys' => $topics->permit_topic_keys ?? [],
-                    'license_topic_keys' => $topics->license_topic_keys ?? [],
-                    'snapshot_at' => now()->toIso8601String(),
-                ],
+                'tariff_snapshot' => $tariffSnapshot,
                 'note' => $values['note'] ?? null,
                 'created_by' => $request->user()->id,
             ]);
