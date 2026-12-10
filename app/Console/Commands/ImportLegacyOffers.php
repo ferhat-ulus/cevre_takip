@@ -47,7 +47,7 @@ class ImportLegacyOffers extends Command
         // new rows without duplicating rows already imported from this file.
         $workbookId = hash('sha256', mb_strtolower(pathinfo($file, PATHINFO_BASENAME)));
         $prepared = [];
-        $skipped = ['missing_company' => 0, 'missing_date' => 0, 'unrecognized_sheet' => 0];
+        $skipped = ['missing_company' => 0, 'missing_date' => 0, 'missing_source' => 0, 'unrecognized_sheet' => 0];
         $statusCounts = [];
         $unparsedPrices = 0;
         $sourceCounts = [];
@@ -58,8 +58,10 @@ class ImportLegacyOffers extends Command
         }
         $sheetStats = [];
 
+        $sheetAliases = ['EK3 RAPORU' => 'TMGD EK3 RAPORU'];
         foreach ($tags as $tag) {
-            $actualSheetName = $sheetNames[$this->normalize($tag)] ?? null;
+            $actualSheetName = $sheetNames[$this->normalize($tag)]
+                ?? (isset($sheetAliases[$tag]) ? ($sheetNames[$this->normalize($sheetAliases[$tag])] ?? null) : null);
             if (! $actualSheetName) {
                 continue;
             }
@@ -70,7 +72,7 @@ class ImportLegacyOffers extends Command
             }
 
             $headers = $this->headerMap($sheet);
-            $sheetStats[$tag] = ['Etiket' => $tag, 'Excel sekmesi' => $actualSheetName, 'Başlık satırı' => $headers['row'] ?? 'tanınmadı', 'Dolu satır' => 0, 'Aktarılacak' => 0, 'Firma eksik' => 0, 'Tarih eksik' => 0];
+            $sheetStats[$tag] = ['Etiket' => $tag, 'Excel sekmesi' => $actualSheetName, 'Başlık satırı' => $headers['row'] ?? 'tanınmadı', 'Dolu satır' => 0, 'Aktarılacak' => 0, 'Firma eksik' => 0, 'Tarih eksik' => 0, 'Kaynak eksik' => 0];
             if (! isset($headers['company'], $headers['date'])) {
                 $skipped['unrecognized_sheet']++;
                 continue;
@@ -97,14 +99,20 @@ class ImportLegacyOffers extends Command
                     $incompleteRows[] = [$tag, $row, $reference, 'Tarih eksik'];
                     continue;
                 }
-                $sheetStats[$tag]['Aktarılacak']++;
 
                 $sourceRaw = isset($headers['source']) ? trim((string) $this->cell($sheet, $headers['source'], $row)) : '';
+                if ($sourceRaw === '') {
+                    $skipped['missing_source']++;
+                    $sheetStats[$tag]['Kaynak eksik']++;
+                    $incompleteRows[] = [$tag, $row, $reference, 'Ulaşım kaynağı eksik'];
+                    continue;
+                }
+                $sheetStats[$tag]['Aktarılacak']++;
+
                 [$sourceType, $sourceDetail] = $this->source($sourceRaw);
-                $status = $this->status(
-                    isset($headers['outcome']) ? (string) $this->cell($sheet, $headers['outcome'], $row) : '',
-                    isset($headers['stage']) ? (string) $this->cell($sheet, $headers['stage'], $row) : '',
-                );
+                $outcomeRaw = isset($headers['outcome']) ? (string) $this->cell($sheet, $headers['outcome'], $row) : '';
+                $stageRaw = isset($headers['stage']) ? (string) $this->cell($sheet, $headers['stage'], $row) : '';
+                $status = $this->status($outcomeRaw, $stageRaw);
                 $statusCounts[$status] = ($statusCounts[$status] ?? 0) + 1;
                 $sourceCounts[$sourceType] = ($sourceCounts[$sourceType] ?? 0) + 1;
 
@@ -115,7 +123,7 @@ class ImportLegacyOffers extends Command
                 }
 
                 [$email, $phone] = $this->extractContact(isset($headers['contact']) ? (string) $this->cell($sheet, $headers['contact'], $row) : '');
-                $note = $this->buildNote($reference, $headers, $sheet, $row, $rawPrice);
+                $note = $this->buildNote($actualSheetName, $tag, $reference, $sourceRaw, $outcomeRaw, $stageRaw, $headers, $sheet, $row, $rawPrice);
                 $marker = sprintf('[legacy-xlsx:%s:%s:%d]', $workbookId, substr(hash('sha256', $tag), 0, 10), $row);
 
                 $prepared[] = [
@@ -124,7 +132,7 @@ class ImportLegacyOffers extends Command
                     'row' => $row,
                     'reference' => $reference,
                     'customer_name' => Str::limit($company, 255, ''),
-                    'customer_type' => 'prospect',
+                    'customer_type' => $this->isExistingCustomer($sourceRaw) ? 'existing' : 'prospect',
                     'firm_id' => null,
                     'tags' => [$tag],
                     'source_type' => $sourceType,
@@ -161,6 +169,7 @@ class ImportLegacyOffers extends Command
                 ['Aktarılabilir kayıt', count($prepared)],
                 ['Firma adı eksik', $skipped['missing_company']],
                 ['Tarih eksik', $skipped['missing_date']],
+                ['Kaynak bilgisi eksik', $skipped['missing_source']],
                 ['Etiketi/sütunları tanınmayan sekme', $skipped['unrecognized_sheet']],
                 ['Eşleşen mevcut tesis', count(array_filter($prepared, fn (array $row) => $row['firm_id'] !== null))],
                 ['Tutar alanına aktarılmayıp notta korunacak fiyat', $unparsedPrices],
@@ -170,7 +179,7 @@ class ImportLegacyOffers extends Command
         $this->line('Durumlar: '.json_encode($statusCounts, JSON_UNESCAPED_UNICODE));
         $this->line('Kaynak türleri: '.json_encode($sourceCounts, JSON_UNESCAPED_UNICODE));
         if ($this->option('verbose')) {
-            $this->table(['Etiket', 'Excel sekmesi', 'Başlık satırı', 'Dolu satır', 'Aktarılacak', 'Firma eksik', 'Tarih eksik'], array_values($sheetStats));
+            $this->table(['Etiket', 'Excel sekmesi', 'Başlık satırı', 'Dolu satır', 'Aktarılacak', 'Firma eksik', 'Tarih eksik', 'Kaynak eksik'], array_values($sheetStats));
             if ($incompleteRows !== []) {
                 $this->line('Eksik bilgiler nedeniyle içe alınmayan Excel satırları:');
                 $this->table(['Etiket', 'Satır', 'Excel teklif no', 'Neden'], $incompleteRows);
@@ -331,7 +340,7 @@ class ImportLegacyOffers extends Command
         $stage = $this->normalizeHeader($stage);
         if (str_contains($outcome, 'olumlu')) return 'olumlu';
         if (str_contains($outcome, 'olumsuz')) return 'olumsuz';
-        if (str_contains($outcome, 'iptal')) return 'iptal';
+        if (str_contains($outcome, 'iptal') || str_contains($outcome, 'ilgisiz')) return 'iptal';
         if (str_contains($outcome, 'degerlendirme') || str_contains($stage, 'degerlendirme') || str_contains($stage, 'gonderildi')) return 'bekleniyor';
 
         // Renewal, empty and nonstandard legacy states are retained as pending per the agreed import mapping.
@@ -341,10 +350,13 @@ class ImportLegacyOffers extends Command
     private function source(string $raw): array
     {
         $normalized = $this->normalizeHeader($raw);
-        if (str_contains($normalized, 'internet') || str_contains($normalized, 'google form') || str_contains($normalized, 'ekap')) {
+        if (str_contains($normalized, 'internet') || str_contains($normalized, 'google form') || str_contains($normalized, 'web sitesi')
+            || str_contains($normalized, 'ekap')) {
             return ['web', $raw];
         }
-        if (str_contains($normalized, 'mevcut firma') || str_contains($normalized, 'firma referansi') || str_contains($normalized, 'is birligi')) {
+        if (str_contains($normalized, 'mevcut firma') || str_contains($normalized, 'firma referansi') || str_contains($normalized, 'is birligi')
+            || str_contains($normalized, 'mapeg') || str_contains($normalized, 'eximbank')
+            || str_contains($normalized, 'tkyb')) {
             return ['business', $raw];
         }
         if (str_contains($normalized, 'mail') || str_contains($normalized, 'telefon') || str_contains($normalized, 'e-posta')) {
@@ -355,6 +367,11 @@ class ImportLegacyOffers extends Command
         }
 
         return ['other', $raw];
+    }
+
+    private function isExistingCustomer(string $raw): bool
+    {
+        return str_contains($this->normalizeHeader($raw), 'mevcut firma');
     }
 
     private function parseNetAmount(mixed $value): ?float
@@ -406,10 +423,13 @@ class ImportLegacyOffers extends Command
         return [$email, $phone];
     }
 
-    private function buildNote(string $reference, array $headers, $sheet, int $row, mixed $rawPrice): string
+    private function buildNote(string $sheetName, string $tag, string $reference, string $sourceRaw, string $outcomeRaw, string $stageRaw, array $headers, $sheet, int $row, mixed $rawPrice): string
     {
-        $lines = [];
+        $lines = ['Excel sekmesi/satırı: '.$sheetName.' · '.$row, 'Portal etiketi: '.$tag];
         if ($reference !== '') $lines[] = 'Excel teklif no: '.$reference;
+        $lines[] = 'Excel ulaşım kaynağı: '.$sourceRaw;
+        $rawStatus = trim(implode(' / ', array_filter([trim($outcomeRaw), trim($stageRaw)])));
+        if ($rawStatus !== '') $lines[] = 'Excel durum bilgisi: '.$rawStatus;
         if (isset($headers['last_call'])) {
             $lastCall = $this->dateValue($this->cell($sheet, $headers['last_call'], $row));
             if ($lastCall) $lines[] = 'Excel son arama tarihi: '.CarbonImmutable::parse($lastCall)->format('d.m.Y');
