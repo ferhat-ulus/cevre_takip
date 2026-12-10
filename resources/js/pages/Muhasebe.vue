@@ -9,6 +9,7 @@ const props = defineProps({
     period: { type: String, required: true },
     section: { type: String, default: 'cdhs' },
     sectionLabel: { type: String, default: 'ÇDHS' },
+    overview: { type: Object, default: () => ({ mode: 'month', year: '', from: '', to: '', totals: {}, by_service: [] }) },
     sections: { type: Array, default: () => [] },
     firms: { type: Array, default: () => [] },
     cdhsFirms: { type: Array, default: () => [] },
@@ -40,6 +41,30 @@ const entry = useForm({
     firm_id: '', period_month: props.period, service_type: props.section, due_days: '', net_amount: '',
     invoice_issued: false, invoice_number: '', invoice_date: '', note: '', cdhs_pricing_mode: 'formula',
 });
+const overviewFilters = reactive({ mode: props.overview.mode || 'month', period: props.period, year: props.overview.year || '', from: props.overview.from || '', to: props.overview.to || '' });
+const overviewFilterError = ref('');
+watch(() => props.overview, (value) => {
+    overviewFilters.mode = value.mode || 'month';
+    overviewFilters.period = value.mode === 'month' ? (value.from || props.period).slice(0, 7) : props.period;
+    overviewFilters.year = value.year || '';
+    overviewFilters.from = value.from || '';
+    overviewFilters.to = value.to || '';
+}, { deep: true });
+const submitOverviewFilters = () => {
+    overviewFilterError.value = '';
+    if (overviewFilters.mode === 'range' && (!overviewFilters.from || !overviewFilters.to)) {
+        overviewFilterError.value = 'Başlangıç ve bitiş tarihlerini seçin.';
+        return;
+    }
+    if (overviewFilters.mode === 'range' && overviewFilters.from > overviewFilters.to) {
+        overviewFilterError.value = 'Bitiş tarihi başlangıç tarihinden önce olamaz.';
+        return;
+    }
+    const query = { section: 'overview', overview_mode: overviewFilters.mode, period: overviewFilters.period };
+    if (overviewFilters.mode === 'year') query.overview_year = overviewFilters.year;
+    if (overviewFilters.mode === 'range') { query.overview_from = overviewFilters.from; query.overview_to = overviewFilters.to; }
+    router.get('/muhasebe', query, { preserveState: true, preserveScroll: true });
+};
 const selectedFirmId = reactive({ value: props.firms[0]?.id || '' });
 const topicSelection = reactive({ permit_topic_keys: [], license_topic_keys: [] });
 const selectedFirm = computed(() => props.firms.find((firm) => String(firm.id) === String(selectedFirmId.value)) || null);
@@ -170,9 +195,9 @@ const decide = (request, decision) => {
                 <div>
                     <p class="text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">Ulus Çevre</p>
                     <h1 class="mt-1 text-2xl font-extrabold">{{ sectionLabel }} · Muhasebe</h1>
-                    <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'Yönetmelik asgari bedeli: Ek-1 için net asgari ücretin %75’i, Ek-2 için %50’si ve izin/lisans konularının ayrı ayrı %5’i; liste dışı tesisler için net asgari ücretin en az %50’si. Daha yüksek özel fiyat girebilirsiniz.' : section === 'project' ? 'Proje grubu: Karbon, KKDİK/GBF, Sıfır Atık, Su Ayakizi, SKDM ve STBDHS dâhil.' : `${sectionLabel} tutarları manuel belirlenir; aylık vade ve tahsilat takibi burada yapılır.` }}</p>
+                    <p class="mt-1 text-sm text-slate-400">{{ section === 'overview' ? 'Fatura, tahsilat ve alacakları seçtiğiniz döneme göre izleyin.' : section === 'cdhs' ? 'Yönetmelik asgari bedeli: Ek-1 için net asgari ücretin %75’i, Ek-2 için %50’si ve izin/lisans konularının ayrı ayrı %5’i; liste dışı tesisler için net asgari ücretin en az %50’si. Daha yüksek özel fiyat girebilirsiniz.' : section === 'project' ? 'Proje grubu: Karbon, KKDİK/GBF, Sıfır Atık, Su Ayakizi, SKDM ve STBDHS dâhil.' : `${sectionLabel} tutarları manuel belirlenir; aylık vade ve tahsilat takibi burada yapılır.` }}</p>
                 </div>
-                <label class="text-sm text-slate-300">Dönem
+                <label v-if="section !== 'overview'" class="text-sm text-slate-300">Dönem
                     <input :value="period" type="month" class="ml-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-white" @change="changePeriod">
                 </label>
             </div>
@@ -184,7 +209,7 @@ const decide = (request, decision) => {
             </div>
         </section>
 
-        <section class="grid gap-3 sm:grid-cols-3">
+        <section v-if="section !== 'overview'" class="grid gap-3 sm:grid-cols-3">
             <div v-for="card in [
                 { label: 'Beklenen (KDV hariç)', value: summary.expected_net },
                 { label: 'Tahsil edilen (KDV hariç)', value: summary.collected_net },
@@ -193,6 +218,42 @@ const decide = (request, decision) => {
                 <p class="text-xs font-semibold text-slate-400">{{ card.label }}</p>
                 <p class="mt-1 text-xl font-bold">{{ money(card.value) }}</p>
             </div>
+        </section>
+
+        <section v-if="section === 'overview'" class="space-y-5">
+            <div class="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
+                <div class="flex flex-wrap gap-2" role="group" aria-label="Genel bakış dönem seçimi">
+                    <button v-for="mode in [{ key: 'month', label: 'Aylık' }, { key: 'year', label: 'Yıllık' }, { key: 'range', label: 'Tarih aralığı' }]" :key="mode.key" type="button" :aria-pressed="overviewFilters.mode === mode.key" :class="['rounded-lg px-3 py-2 text-sm font-semibold', overviewFilters.mode === mode.key ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="overviewFilters.mode = mode.key">{{ mode.label }}</button>
+                </div>
+                <div class="flex flex-wrap items-end gap-3">
+                    <label v-if="overviewFilters.mode === 'month'" class="text-xs font-semibold text-slate-300">Ay<input v-model="overviewFilters.period" type="month" class="mt-1 block rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label v-else-if="overviewFilters.mode === 'year'" class="text-xs font-semibold text-slate-300">Yıl<input v-model="overviewFilters.year" type="number" min="2000" max="2100" class="mt-1 block w-32 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <template v-else><label class="text-xs font-semibold text-slate-300">Başlangıç<input v-model="overviewFilters.from" type="date" class="mt-1 block rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label><label class="text-xs font-semibold text-slate-300">Bitiş<input v-model="overviewFilters.to" type="date" class="mt-1 block rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label></template>
+                    <button type="button" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500" @click="submitOverviewFilters">Uygula</button>
+                </div>
+                <p v-if="overviewFilterError" class="w-full text-xs text-rose-300">{{ overviewFilterError }}</p>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <article v-for="card in [
+                    { label: 'Kesilen faturalar · KDV hariç', value: overview.totals.invoice_net, detail: `${overview.totals.invoice_count || 0} fatura · KDV dâhil ${money(overview.totals.invoice_gross)}` },
+                    { label: 'Fatura KDV toplamı', value: overview.totals.invoice_vat, detail: 'Kesim tarihi seçilen dönemde olan faturalar' },
+                    { label: 'Tahsil edilen · KDV hariç', value: overview.totals.collected_net, detail: `${overview.totals.collected_count || 0} tahsilat · KDV dâhil ${money(overview.totals.collected_gross)}` },
+                    { label: 'Dönem sonundaki alacak', value: overview.totals.outstanding_net, detail: 'Seçilen dönem sonuna kadar kaydedilmiş tahsilatlar düşülmüştür' },
+                    { label: 'Geciken alacak', value: overview.totals.overdue_net, detail: 'Dönem sonunda vadesi geçmiş ve açık kalan faturalar' },
+                    { label: 'Fatura kaydı bekleyen', value: overview.totals.uninvoiced_net, detail: 'Seçilen döneme ait, henüz faturası kesilmemiş kayıtlar' },
+                ]" :key="card.label" class="rounded-xl border border-slate-700 bg-[#1e293b] p-4"><p class="text-xs font-semibold text-slate-400">{{ card.label }}</p><p class="mt-2 text-xl font-bold">{{ money(card.value) }}</p><p class="mt-1 text-xs text-slate-400">{{ card.detail }}</p></article>
+            </div>
+
+            <section class="overflow-hidden rounded-2xl border border-slate-700 bg-[#1e293b]">
+                <div class="border-b border-slate-700 p-4"><h2 class="font-bold">Hizmet konularına göre dönem özeti</h2><p class="mt-1 text-xs text-slate-400">Faturalar kesim tarihine, tahsilatlar tahsilat tarihine göre hesaplanır. Alacak ve gecikme dönem sonundaki durumu gösterir.</p></div>
+                <div class="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+                    <article v-for="service in overview.by_service" :key="service.key" class="rounded-xl border border-slate-700 bg-slate-900/30 p-3">
+                        <h3 class="font-bold">{{ service.label }}</h3>
+                        <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs"><dt class="text-slate-400">Faturalar · {{ service.invoice_count }}</dt><dd class="text-right font-semibold">{{ money(service.invoice_net) }}</dd><dt class="text-slate-400">Tahsilat</dt><dd class="text-right font-semibold text-emerald-300">{{ money(service.collected_net) }}</dd><dt class="text-slate-400">Açık alacak</dt><dd class="text-right font-semibold">{{ money(service.outstanding_net) }}</dd><dt class="text-slate-400">Geciken</dt><dd class="text-right font-semibold text-rose-300">{{ money(service.overdue_net) }}</dd></dl>
+                    </article>
+                </div>
+            </section>
         </section>
 
         <section v-if="section === 'cdhs'" class="space-y-4 rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
@@ -242,7 +303,7 @@ const decide = (request, decision) => {
             <div v-else class="rounded-lg border border-dashed border-slate-600 p-5 text-center text-sm text-slate-400">Tesis fiyatlarını görmek için adını arayın veya yukarıdaki listelerden birini açın.</div>
         </section>
 
-        <section id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
+        <section v-if="section !== 'overview'" id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <h2 class="text-lg font-bold">{{ sectionLabel }} · Aylık fatura / vade kaydı</h2>
             <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'ÇDHS tutarı yönetmelik asgari fiyatının altında olamaz. Ek-1/Ek-2 konuları için %5 ekleme uygulanır; liste dışı tesislerde alt sınır net asgari ücretin yarısıdır. Özel fiyat daha yüksek girilebilir.' : 'Ücreti bu hizmet için manuel belirleyin. Vade süresini gün olarak girin; son ödeme tarihi fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.' }}</p>
             <form class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="submitReceivable">
@@ -301,7 +362,7 @@ const decide = (request, decision) => {
             </form>
         </section>
 
-        <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
+        <section v-if="section !== 'overview'" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div><h2 class="text-lg font-bold">{{ period }} vade ve tahsilatlar</h2><p class="text-sm text-slate-400">{{ receivables.length }} tesis kaydı</p></div>
             </div>

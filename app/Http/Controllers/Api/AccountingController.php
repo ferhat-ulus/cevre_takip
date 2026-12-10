@@ -34,9 +34,34 @@ class AccountingController extends Controller
     {
         $period = $request->query('period', now('Europe/Istanbul')->format('Y-m'));
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $period)) $period = now('Europe/Istanbul')->format('Y-m');
-        $section = (string) $request->query('section', 'cdhs');
-        if (!array_key_exists($section, self::SERVICE_SECTIONS)) $section = 'cdhs';
+        $section = (string) $request->query('section', 'overview');
+        if ($section !== 'overview' && !array_key_exists($section, self::SERVICE_SECTIONS)) $section = 'overview';
         $periodDate = $period.'-01';
+
+        $overviewMode = (string) $request->query('overview_mode', 'month');
+        if (!in_array($overviewMode, ['month', 'year', 'range'], true)) $overviewMode = 'month';
+        $overviewYear = (string) $request->query('overview_year', now('Europe/Istanbul')->format('Y'));
+        if (!preg_match('/^\d{4}$/', $overviewYear) || (int) $overviewYear < 2000 || (int) $overviewYear > 2100) $overviewYear = now('Europe/Istanbul')->format('Y');
+        $overviewFrom = null;
+        $overviewTo = null;
+        if ($overviewMode === 'year') {
+            $overviewFrom = CarbonImmutable::createFromFormat('!Y-m-d', $overviewYear.'-01-01');
+            $overviewTo = $overviewFrom->endOfYear();
+        } elseif ($overviewMode === 'range') {
+            try {
+                $overviewFrom = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->query('overview_from'));
+                $overviewTo = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->query('overview_to'));
+                if ($overviewFrom->gt($overviewTo)) throw new \RuntimeException('Invalid range');
+            } catch (\Throwable) {
+                $overviewMode = 'month';
+                $overviewFrom = null;
+                $overviewTo = null;
+            }
+        }
+        if ($overviewMode === 'month' || $overviewFrom === null || $overviewTo === null) {
+            $overviewFrom = CarbonImmutable::createFromFormat('!Y-m-d', $periodDate)->startOfMonth();
+            $overviewTo = $overviewFrom->endOfMonth();
+        }
 
         $firms = Firm::query()->orderBy('id')->get(['id', 'data'])
             ->filter(fn (Firm $firm) => ($firm->data['status'] ?? 'aktif') === 'aktif')
@@ -53,7 +78,7 @@ class AccountingController extends Controller
             );
         }
 
-        $receivables = AccountingReceivable::query()->with('payments')
+        $receivables = $section === 'overview' ? collect() : AccountingReceivable::query()->with('payments')
             ->whereDate('period_month', $periodDate)->where('service_type', $section)->orderBy('due_date')->orderBy('firm_id')->get();
         $firmIds = $firms->pluck('id')->merge($receivables->pluck('firm_id'))->unique()->values();
         $firmNames = Firm::query()->whereIn('id', $firmIds)->get(['id', 'data'])
@@ -107,6 +132,87 @@ class AccountingController extends Controller
                 ])->values(),
             ];
         })->values();
+
+        $byService = collect(self::SERVICE_SECTIONS)->map(fn ($label, $key) => [
+            'key' => $key,
+            'label' => $label,
+            'invoice_count' => 0,
+            'invoice_net' => 0.0,
+            'invoice_vat' => 0.0,
+            'invoice_gross' => 0.0,
+            'collected_net' => 0.0,
+            'collected_vat' => 0.0,
+            'collected_gross' => 0.0,
+            'outstanding_net' => 0.0,
+            'overdue_net' => 0.0,
+            'uninvoiced_net' => 0.0,
+        ])->keyBy('key')->all();
+        $overviewTotals = [
+            'invoice_count' => 0, 'invoice_net' => 0.0, 'invoice_vat' => 0.0, 'invoice_gross' => 0.0,
+            'collected_count' => 0, 'collected_net' => 0.0, 'collected_vat' => 0.0, 'collected_gross' => 0.0,
+            'outstanding_net' => 0.0, 'overdue_net' => 0.0, 'uninvoiced_net' => 0.0,
+        ];
+        $overviewRecords = $section === 'overview' ? AccountingReceivable::query()->with('payments')->get() : collect();
+        $startDate = $overviewFrom->toDateString();
+        $endDate = $overviewTo->toDateString();
+        $periodStart = $overviewFrom->startOfMonth()->toDateString();
+        $periodEnd = $overviewTo->endOfMonth()->toDateString();
+        foreach ($overviewRecords as $record) {
+            $service = $record->service_type;
+            if (!isset($byService[$service])) continue;
+            $net = (float) $record->net_amount;
+            $rate = (float) $record->vat_rate;
+            $invoiceDate = $record->invoice_date?->toDateString();
+            if ($record->invoice_issued && $invoiceDate && $invoiceDate >= $startDate && $invoiceDate <= $endDate) {
+                $vat = round($net * $rate / 100, 2);
+                $byService[$service]['invoice_count']++;
+                $byService[$service]['invoice_net'] += $net;
+                $byService[$service]['invoice_vat'] += $vat;
+                $byService[$service]['invoice_gross'] += $net + $vat;
+                $overviewTotals['invoice_count']++;
+                $overviewTotals['invoice_net'] += $net;
+                $overviewTotals['invoice_vat'] += $vat;
+                $overviewTotals['invoice_gross'] += $net + $vat;
+            }
+            if (!$record->invoice_issued && $record->period_month && $record->period_month->toDateString() >= $periodStart && $record->period_month->toDateString() <= $periodEnd) {
+                $byService[$service]['uninvoiced_net'] += $net;
+                $overviewTotals['uninvoiced_net'] += $net;
+            }
+            $paidByEnd = 0.0;
+            foreach ($record->payments as $payment) {
+                $paidOn = $payment->paid_on?->toDateString();
+                $paymentNet = (float) $payment->net_amount;
+                if ($paidOn && $paidOn <= $endDate) $paidByEnd += $paymentNet;
+                if ($paidOn && $paidOn >= $startDate && $paidOn <= $endDate) {
+                    $paymentVat = round($paymentNet * $rate / 100, 2);
+                    $byService[$service]['collected_net'] += $paymentNet;
+                    $byService[$service]['collected_vat'] += $paymentVat;
+                    $byService[$service]['collected_gross'] += $paymentNet + $paymentVat;
+                    $overviewTotals['collected_count']++;
+                    $overviewTotals['collected_net'] += $paymentNet;
+                    $overviewTotals['collected_vat'] += $paymentVat;
+                    $overviewTotals['collected_gross'] += $paymentNet + $paymentVat;
+                }
+            }
+            if ($record->invoice_issued && $invoiceDate && $invoiceDate <= $endDate) {
+                $outstanding = max(0, round($net - $paidByEnd, 2));
+                $byService[$service]['outstanding_net'] += $outstanding;
+                $overviewTotals['outstanding_net'] += $outstanding;
+                if ($outstanding > 0 && $record->due_date && $record->due_date->toDateString() < $endDate) {
+                    $byService[$service]['overdue_net'] += $outstanding;
+                    $overviewTotals['overdue_net'] += $outstanding;
+                }
+            }
+        }
+        foreach ($byService as &$serviceTotals) {
+            foreach ($serviceTotals as $key => $value) {
+                if (is_float($value)) $serviceTotals[$key] = round($value, 2);
+            }
+        }
+        unset($serviceTotals);
+        foreach ($overviewTotals as $key => $value) {
+            if (is_float($value)) $overviewTotals[$key] = round($value, 2);
+        }
 
         $topicLabels = collect($catalog['permits'] ?? [])->merge($catalog['licenses'] ?? [])->keyBy('key')->map(fn ($item) => $item['label']);
         $receivableByFirm = $rows->keyBy('firm_id');
@@ -172,8 +278,16 @@ class AccountingController extends Controller
         return Inertia::render('Muhasebe', [
             'period' => $period,
             'section' => $section,
-            'sectionLabel' => self::SERVICE_SECTIONS[$section],
-            'sections' => collect(self::SERVICE_SECTIONS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
+            'sectionLabel' => $section === 'overview' ? 'Genel Bakış' : self::SERVICE_SECTIONS[$section],
+            'sections' => collect(['overview' => 'Genel Bakış'] + self::SERVICE_SECTIONS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
+            'overview' => [
+                'mode' => $overviewMode,
+                'year' => $overviewFrom->format('Y'),
+                'from' => $startDate,
+                'to' => $endDate,
+                'totals' => $overviewTotals,
+                'by_service' => array_values($byService),
+            ],
             'firms' => $firms->map(fn (Firm $firm) => [
                 'id' => $firm->id,
                 'name' => $firm->data['name'] ?? 'İsimsiz tesis',
