@@ -120,7 +120,7 @@ class AccountingController extends Controller
             $environmentScope = trim((string) ($profile['izinKonusu'] ?? ''));
             $scope = $this->cdhsScopeFromEnvironment($environmentScope);
             $pricing = null;
-            if ($pricingAvailable) {
+            if ($pricingAvailable && $scope !== null) {
                 $pricing = app(\App\Services\CdhsPricingCalculator::class)->calculate(
                     $scope,
                     $topicProfile?->permit_topic_keys ?? [],
@@ -135,6 +135,7 @@ class AccountingController extends Controller
                 'regular_consulting' => $regular,
                 'cdhs_scope' => $scope,
                 'environment_scope' => $environmentScope,
+                'scope_configured' => $scope !== null,
                 'permit_topic_keys' => $topicProfile?->permit_topic_keys ?? [],
                 'license_topic_keys' => $topicProfile?->license_topic_keys ?? [],
                 'pricing' => $pricing ? [
@@ -232,11 +233,14 @@ class AccountingController extends Controller
         ];
         if ($values['service_type'] === 'cdhs') {
             $calculator = app(\App\Services\CdhsPricingCalculator::class);
+            $scope = $this->cdhsScopeFromEnvironment((string) ($firm->data['profile']['izinKonusu'] ?? ''));
+            if ($scope === null) {
+                throw ValidationException::withMessages(['firm_id' => 'Çevre Takip ek kapsamı seçilmemiş. Bu tesis için ek kapsam belirlenene kadar ÇDHS fiyatı oluşturulamaz.']);
+            }
             $pricingSetup = $calculator->setup();
             $pricingYearAvailable = (int) substr($values['period_month'], 0, 4) === $pricingSetup['year']
                 && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
             if ($pricingYearAvailable) {
-                $scope = $this->cdhsScopeFromEnvironment((string) ($firm->data['profile']['izinKonusu'] ?? ''));
                 $minimum = $calculator->calculate(
                     $scope,
                     $topics->permit_topic_keys ?? [],
@@ -295,13 +299,14 @@ class AccountingController extends Controller
         return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $request->input('period', now('Europe/Istanbul')->format('Y-m'))])->with('success', 'ÇDHS danışmanlık tercihi kaydedildi.');
     }
 
-    private function cdhsScopeFromEnvironment(string $value): string
+    private function cdhsScopeFromEnvironment(string $value): ?string
     {
         $normalized = mb_strtoupper(trim($value), 'UTF-8');
         if (str_contains($normalized, 'EK-1') || str_contains($normalized, 'EK 1')) return 'ek1';
         if (str_contains($normalized, 'EK-2') || str_contains($normalized, 'EK 2')) return 'ek2';
+        if (str_starts_with($normalized, 'KAPSAMDIŞI') || str_starts_with($normalized, 'KAPSAM DISI')) return 'other';
 
-        return 'other';
+        return null;
     }
 
     public function storePayment(Request $request, AccountingReceivable $receivable)
