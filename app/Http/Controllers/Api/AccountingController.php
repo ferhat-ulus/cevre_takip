@@ -283,10 +283,8 @@ class AccountingController extends Controller
             && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
         $cdhsFirms = $firms->map(function (Firm $firm) use ($topicProfiles, $receivableByFirm, $pricingAvailable, $period) {
             $topicProfile = $topicProfiles[$firm->id] ?? null;
-            $profile = $firm->data['profile'] ?? [];
             $regular = (bool) ($topicProfile?->regular_consulting ?? false);
-            $environmentScope = trim((string) ($profile['izinKonusu'] ?? ''));
-            $scope = $this->cdhsScopeFromEnvironment($environmentScope);
+            $scope = in_array($topicProfile?->cdhs_scope, ['ek1', 'ek2', 'other'], true) ? $topicProfile->cdhs_scope : null;
             $pricing = null;
             if ($pricingAvailable && $scope !== null) {
                 $pricing = app(\App\Services\CdhsPricingCalculator::class)->calculate(
@@ -305,7 +303,7 @@ class AccountingController extends Controller
                 'start_month' => $topicProfile?->cdhs_start_month,
                 'service_due_for_period' => $this->isCdhsServiceDue($topicProfile?->cdhs_start_month, (int) ($topicProfile?->cdhs_cadence_months ?: 1), $period),
                 'cdhs_scope' => $scope,
-                'environment_scope' => $environmentScope,
+                'scope_label' => ['ek1' => 'Ek-1', 'ek2' => 'Ek-2', 'other' => 'Kapsam dışı'][$scope] ?? '',
                 'scope_configured' => $scope !== null,
                 'permit_topic_keys' => $topicProfile?->permit_topic_keys ?? [],
                 'license_topic_keys' => $topicProfile?->license_topic_keys ?? [],
@@ -361,7 +359,7 @@ class AccountingController extends Controller
                     'license_topic_keys' => $topicProfiles[$firm->id]?->license_topic_keys ?? [],
                 ],
                 'regular_consulting' => (bool) ($topicProfiles[$firm->id]?->regular_consulting ?? false),
-                'cdhs_scope' => $this->cdhsScopeFromEnvironment((string) ($firm->data['profile']['izinKonusu'] ?? '')),
+                'cdhs_scope' => $topicProfiles[$firm->id]?->cdhs_scope,
             ])->values(),
             'cdhsFirms' => $cdhsFirms,
             'cdhsTariffYear' => $pricingSetup['year'],
@@ -596,9 +594,9 @@ class AccountingController extends Controller
                 throw ValidationException::withMessages(['period_month' => 'Seçilen ay bu tesisin ÇDHS hizmet periyoduna denk gelmiyor. Hizmet verilen dönemi seçin.']);
             }
             $calculator = app(\App\Services\CdhsPricingCalculator::class);
-            $scope = $this->cdhsScopeFromEnvironment((string) ($firm->data['profile']['izinKonusu'] ?? ''));
+            $scope = in_array($topics->cdhs_scope, ['ek1', 'ek2', 'other'], true) ? $topics->cdhs_scope : null;
             if ($scope === null) {
-                throw ValidationException::withMessages(['firm_id' => 'Çevre Takip ek kapsamı seçilmemiş. Bu tesis için ek kapsam belirlenene kadar ÇDHS fiyatı oluşturulamaz.']);
+                throw ValidationException::withMessages(['firm_id' => 'Muhasebe modülünde ÇDHS ek kapsamı seçilmemiş. Bu tesis için ek kapsam belirlenene kadar fiyat oluşturulamaz.']);
             }
             $pricingSetup = $calculator->setup();
             $pricingYearAvailable = (int) substr($values['period_month'], 0, 4) === $pricingSetup['year']
@@ -653,6 +651,7 @@ class AccountingController extends Controller
             'regular_consulting' => ['required', 'boolean'],
             'cadence_months' => ['required', 'integer', Rule::in([1, 3, 4])],
             'start_month' => ['required', 'date_format:Y-m'],
+            'cdhs_scope' => ['nullable', 'string', Rule::in(['ek1', 'ek2', 'other'])],
         ]);
         $facility = Firm::query()->findOrFail($firm);
         $profile = $facility->data['profile'] ?? [];
@@ -660,22 +659,17 @@ class AccountingController extends Controller
             ['firm_id' => $facility->id],
             ['permit_topic_keys' => $profile['permitTopicKeys'] ?? [], 'license_topic_keys' => $profile['licenseTopicKeys'] ?? [], 'approved_at' => now()],
         );
+        $scope = array_key_exists('cdhs_scope', $values) ? $values['cdhs_scope'] : $topics->cdhs_scope;
+        if ($values['regular_consulting'] && !in_array($scope, ['ek1', 'ek2', 'other'], true)) {
+            throw ValidationException::withMessages(['cdhs_scope' => 'Düzenli ÇDHS tercihi için önce Ek-1, Ek-2 veya Kapsam dışı seçin.']);
+        }
         $topics->regular_consulting = $values['regular_consulting'];
+        $topics->cdhs_scope = $scope;
         $topics->cdhs_cadence_months = (int) $values['cadence_months'];
         $topics->cdhs_start_month = $values['start_month'];
         $topics->save();
 
         return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $request->input('period', now('Europe/Istanbul')->format('Y-m'))])->with('success', 'ÇDHS danışmanlık tercihi kaydedildi.');
-    }
-
-    private function cdhsScopeFromEnvironment(string $value): ?string
-    {
-        $normalized = mb_strtoupper(trim($value), 'UTF-8');
-        if (str_contains($normalized, 'EK-1') || str_contains($normalized, 'EK 1')) return 'ek1';
-        if (str_contains($normalized, 'EK-2') || str_contains($normalized, 'EK 2')) return 'ek2';
-        if (str_starts_with($normalized, 'KAPSAMDIŞI') || str_starts_with($normalized, 'KAPSAM DISI')) return 'other';
-
-        return null;
     }
 
     private function isCdhsServiceDue(?string $startMonth, int $cadenceMonths, string $period): bool
