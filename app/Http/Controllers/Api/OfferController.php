@@ -308,9 +308,9 @@ class OfferController extends Controller
             $request->merge(['follow_up_date' => null]);
         }
         if ($request->filled('contact_phone')) {
-            $request->merge(['contact_phone' => $this->normalizeTurkishMobilePhone((string) $request->input('contact_phone'))]);
+            $request->merge(['contact_phone' => $this->normalizeTurkishPhone((string) $request->input('contact_phone'))]);
         }
-        $additionalPhones = array_values(array_filter(array_map(fn ($phone) => $this->normalizeTurkishMobilePhone((string) $phone), (array) $request->input('additional_phones', [])), fn ($phone) => trim($phone) !== ''));
+        $additionalPhones = array_values(array_filter(array_map(fn ($phone) => $this->normalizeTurkishPhone((string) $phone), (array) $request->input('additional_phones', [])), fn ($phone) => trim($phone) !== ''));
         $additionalEmails = array_values(array_filter(array_map(fn ($email) => trim((string) $email), (array) $request->input('additional_emails', [])), fn ($email) => $email !== ''));
         if (blank($request->input('contact_phone')) && $additionalPhones) {
             $request->merge(['contact_phone' => array_shift($additionalPhones)]);
@@ -326,10 +326,10 @@ class OfferController extends Controller
             'tax_office' => ['nullable', 'string', 'max:150'],
             'tax_number' => ['nullable', 'string', 'max:32'],
             'contact_name' => ['nullable', 'string', 'max:180'],
-            'contact_phone' => ['nullable', 'string', 'regex:/^05\d{2} \d{3} \d{2} \d{2}$/'],
+            'contact_phone' => ['nullable', 'string', 'regex:/^(?:05\d{2}|0[2-4]\d{2}) \d{3} \d{2} \d{2}$/'],
             'contact_email' => ['nullable', 'email', 'max:255'],
             'additional_phones' => ['nullable', 'array', 'max:10'],
-            'additional_phones.*' => ['string', 'regex:/^05\d{2} \d{3} \d{2} \d{2}$/'],
+            'additional_phones.*' => ['string', 'regex:/^(?:05\d{2}|0[2-4]\d{2}) \d{3} \d{2} \d{2}$/'],
             'additional_emails' => ['nullable', 'array', 'max:10'],
             'additional_emails.*' => ['email', 'max:255'],
             'address' => ['nullable', 'string', 'max:2000'],
@@ -350,7 +350,10 @@ class OfferController extends Controller
             'cdhs_license_topic_keys' => ['nullable', 'array'],
             'cdhs_license_topic_keys.*' => ['string', 'distinct', Rule::in(collect(config('environment_permit_catalog.licenses'))->pluck('key')->all())],
             'sync_firm_name' => ['nullable', 'boolean'],
-        ], ['contact_phone.regex' => 'Cep telefonu 0535 111 12 34 biçiminde olmalıdır. +90 ile başlayan numaraları da yapıştırabilirsiniz.']);
+        ], [
+            'contact_phone.regex' => 'Telefonu 0535 111 12 34 veya 0212 123 45 67 biçiminde girin. +90 ile başlayan numaraları da yapıştırabilirsiniz.',
+            'additional_phones.*.regex' => 'Telefonu cep veya sabit hat biçiminde girin (ör. 0535 111 12 34 / 0212 123 45 67).',
+        ]);
 
         $validated['preparer_id'] = $isAdmin
             ? (int) $validated['preparer_id']
@@ -554,7 +557,7 @@ class OfferController extends Controller
         ];
     }
 
-    private function normalizeTurkishMobilePhone(string $phone): string
+    private function normalizeTurkishPhone(string $phone): string
     {
         $digits = preg_replace('/\D+/', '', $phone) ?? '';
         if (str_starts_with($digits, '0090') && strlen($digits) === 14) {
@@ -563,9 +566,11 @@ class OfferController extends Controller
             $digits = '0' . substr($digits, 2);
         } elseif (str_starts_with($digits, '5') && strlen($digits) === 10) {
             $digits = '0' . $digits;
+        } elseif (preg_match('/^[2-4]\d{9}$/', $digits) === 1) {
+            $digits = '0' . $digits;
         }
 
-        if (preg_match('/^05\d{9}$/', $digits) !== 1) {
+        if (preg_match('/^(?:05\d{9}|0[2-4]\d{9})$/', $digits) !== 1) {
             return $phone;
         }
 
