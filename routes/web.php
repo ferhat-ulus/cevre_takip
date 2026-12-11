@@ -121,6 +121,14 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::middleware([EnsureAccountingModuleSelected::class, 'module.access:accounting'])->group(function () {
         Route::get('/muhasebe', [AccountingController::class, 'index'])->name('accounting.index');
         Route::post('/api/muhasebe/vadeler', [AccountingController::class, 'storeReceivable'])->middleware('module.write:accounting')->name('accounting.receivables.store');
+        Route::post('/api/muhasebe/cariler', [AccountingController::class, 'storeAccountingCompany'])->middleware('module.write:accounting')->name('accounting.companies.store');
+        Route::put('/api/muhasebe/cariler/{company}', [AccountingController::class, 'updateAccountingCompany'])->middleware('module.write:accounting')->name('accounting.companies.update');
+        Route::post('/api/muhasebe/cariler/{company}/arsiv', [AccountingController::class, 'archiveAccountingCompany'])->middleware('module.write:accounting')->name('accounting.companies.archive');
+        Route::post('/api/muhasebe/isler', [AccountingController::class, 'storeEngagement'])->middleware('module.write:accounting')->name('accounting.engagements.store');
+        Route::put('/api/muhasebe/isler/{engagement}', [AccountingController::class, 'updateEngagement'])->middleware('module.write:accounting')->name('accounting.engagements.update');
+        Route::post('/api/muhasebe/isler/{engagement}/arsiv', [AccountingController::class, 'archiveEngagement'])->middleware('module.write:accounting')->name('accounting.engagements.archive');
+        Route::put('/api/muhasebe/taksitler/{installment}/fatura', [AccountingController::class, 'updateInstallmentInvoice'])->middleware('module.write:accounting')->name('accounting.installments.invoice');
+        Route::post('/api/muhasebe/taksitler/{installment}/tahsilatlar', [AccountingController::class, 'storeInstallmentPayment'])->middleware('module.write:accounting')->name('accounting.installments.payments.store');
         Route::post('/api/muhasebe/cdhs/{firm}/tercihler', [AccountingController::class, 'saveCdhsSettings'])->middleware('module.write:accounting')->name('accounting.cdhs.settings');
         Route::post('/api/muhasebe/vadeler/{receivable}/tahsilatlar', [AccountingController::class, 'storePayment'])->whereNumber('receivable')->middleware('module.write:accounting')->name('accounting.payments.store');
         Route::post('/api/muhasebe/konu-degisikligi', [AccountingController::class, 'proposeTopics'])->middleware('module.write:accounting')->name('accounting.topics.propose');

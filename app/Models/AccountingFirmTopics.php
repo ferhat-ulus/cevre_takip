@@ -14,6 +14,6 @@ class AccountingFirmTopics extends Model
 
     protected function casts(): array
     {
-        return ['permit_topic_keys' => 'array', 'license_topic_keys' => 'array', 'regular_consulting' => 'boolean', 'approved_at' => 'datetime'];
+        return ['permit_topic_keys' => 'array', 'license_topic_keys' => 'array', 'regular_consulting' => 'boolean', 'cdhs_cadence_months' => 'integer', 'approved_at' => 'datetime'];
     }
 }

@@ -12,6 +12,9 @@ const props = defineProps({
     overview: { type: Object, default: () => ({ mode: 'month', year: '', from: '', to: '', totals: {}, by_service: [] }) },
     sections: { type: Array, default: () => [] },
     firms: { type: Array, default: () => [] },
+    accountingCompanies: { type: Array, default: () => [] },
+    engagements: { type: Array, default: () => [] },
+    accountingChangeLogs: { type: Array, default: () => [] },
     cdhsFirms: { type: Array, default: () => [] },
     cdhsTariffYear: { type: Number, default: 0 },
     cdhsFeeCatalogYear: { type: Number, default: 0 },
@@ -41,6 +44,70 @@ const entry = useForm({
     firm_id: '', period_month: props.period, service_type: props.section, due_days: '', net_amount: '',
     invoice_issued: false, invoice_number: '', invoice_date: '', note: '', cdhs_pricing_mode: 'formula',
 });
+const companyForm = useForm({ title: '', tax_office: '', tax_number: '', luca_code: '', address: '', contact_name: '', phone: '', email: '', note: '', change_note: '' });
+const editingCompanyId = ref(null);
+const engagementForm = useForm({ company_id: '', service_type: 'project', title: '', started_on: '', total_net_amount: '', vat_rate: 20, withholding_type: 'none', withholding_rate: 0, installments: [{ net_amount: '', planned_on: '' }, { net_amount: '', planned_on: '' }], note: '' });
+const engagementInstallmentCount = computed(() => engagementForm.installments.length);
+watch(() => engagementForm.withholding_type, (type) => {
+    const rates = { none: 0, consulting_9_10: 90, road_freight_2_10: 20, road_service_5_10: 50, other_5_10: 50 };
+    if (type in rates) engagementForm.withholding_rate = rates[type];
+});
+const addEngagementInstallment = () => { if (engagementForm.installments.length < 3) engagementForm.installments.push({ net_amount: '', planned_on: '' }); };
+const removeEngagementInstallment = (index) => { if (engagementForm.installments.length > 1) engagementForm.installments.splice(index, 1); };
+const submitAccountingCompany = () => {
+    if (editingCompanyId.value && !window.confirm('Cari bilgileri düzeltilecek. Değişiklik kullanıcı ve tarih bilgisiyle kaydedilecek. Devam edilsin mi?')) return;
+    const url = editingCompanyId.value ? `/api/muhasebe/cariler/${editingCompanyId.value}` : '/api/muhasebe/cariler';
+    const method = editingCompanyId.value ? 'put' : 'post';
+    companyForm[method](url, { preserveScroll: true, onSuccess: () => { companyForm.reset(); editingCompanyId.value = null; } });
+};
+const editAccountingCompany = (company) => { editingCompanyId.value = company.id; Object.keys(companyForm.data()).forEach((key) => { companyForm[key] = company[key] ?? ''; }); };
+const archiveAccountingCompany = (company) => {
+    if (!window.confirm(`${company.title} cari kaydını arşivlemek istiyor musunuz? Kayıt geçmişi korunur.`)) return;
+    const note = window.prompt('İsteğe bağlı arşiv notu:') || '';
+    router.post(`/api/muhasebe/cariler/${company.id}/arsiv`, { confirmation: true, change_note: note }, { preserveScroll: true });
+};
+const submitEngagement = () => engagementForm.post('/api/muhasebe/isler', { preserveScroll: true, onSuccess: () => engagementForm.reset() });
+const markEngagementComplete = (engagement) => {
+    if (!window.confirm(`${engagement.company} · ${engagement.service_label} işi tamamlandı olarak işaretlensin mi? Tamamlanma faturası için uyarı oluşur.`)) return;
+    const completed_on = window.prompt('Tamamlanma tarihi (YYYY-AA-GG):', new Date().toISOString().slice(0,10));
+    if (!completed_on) return;
+    const note = window.prompt('İsteğe bağlı işlem notu:') || '';
+    router.put(`/api/muhasebe/isler/${engagement.id}`, { confirmation: true, completed_on, change_note: note }, { preserveScroll: true });
+};
+const editEngagement = (engagement) => {
+    if (!window.confirm('İş bilgileri düzeltilecek ve işlem geçmişine yazılacak. Devam edilsin mi?')) return;
+    const title = window.prompt('İş / açıklama:', engagement.title || ''); if (title === null) return;
+    const started_on = window.prompt('Başlangıç tarihi (YYYY-AA-GG, boş bırakılabilir):', engagement.started_on || ''); if (started_on === null) return;
+    const completed_on = window.prompt('Tamamlanma tarihi (YYYY-AA-GG, boş bırakılabilir):', engagement.completed_on || ''); if (completed_on === null) return;
+    const note = window.prompt('İş notu:', engagement.note || ''); if (note === null) return;
+    const change_note = window.prompt('İsteğe bağlı düzeltme notu:') || '';
+    router.put(`/api/muhasebe/isler/${engagement.id}`, { confirmation: true, title, started_on: started_on || null, completed_on: completed_on || null, note, change_note }, { preserveScroll: true });
+};
+const archiveEngagement = (engagement) => {
+    if (!window.confirm(`${engagement.company} · ${engagement.service_label} işini arşivlemek istiyor musunuz?`)) return;
+    const note = window.prompt('İsteğe bağlı arşiv notu:') || '';
+    router.post(`/api/muhasebe/isler/${engagement.id}/arsiv`, { confirmation: true, change_note: note }, { preserveScroll: true });
+};
+const updateInstallmentInvoice = (installment) => {
+    if (!window.confirm(`${installment.invoice_issued ? 'Fatura bilgileri düzeltilecek' : 'Fatura kaydı oluşturulacak'}. Devam edilsin mi?`)) return;
+    const invoice_number = window.prompt('Fatura numarası:', installment.invoice_number || '');
+    if (!invoice_number?.trim()) return;
+    const invoice_date = window.prompt('Fatura tarihi (YYYY-AA-GG):', installment.invoice_date || new Date().toISOString().slice(0,10));
+    if (!invoice_date) return;
+    const due_days = window.prompt('Vade süresi (gün):', installment.due_days ?? '30');
+    if (due_days === null) return;
+    const change_note = installment.invoice_issued ? (window.prompt('İsteğe bağlı düzeltme notu:') || '') : '';
+    router.put(`/api/muhasebe/taksitler/${installment.id}/fatura`, { confirmation: true, invoice_issued: true, invoice_number, invoice_date, due_days: Number(due_days), change_note }, { preserveScroll: true });
+};
+const recordInstallmentPayment = (installment) => {
+    const remaining = Math.max(0, Number(installment.net_amount) - Number(installment.paid_net));
+    const net_amount = window.prompt(`Tahsilat tutarı (KDV hariç, kalan ${money(remaining)}):`);
+    if (!net_amount) return;
+    const paid_on = window.prompt('Tahsilat tarihi (YYYY-AA-GG):', new Date().toISOString().slice(0,10));
+    if (!paid_on) return;
+    const reference = window.prompt('Dekont / referans bilgisi (isteğe bağlı):') || '';
+    router.post(`/api/muhasebe/taksitler/${installment.id}/tahsilatlar`, { net_amount: Number(net_amount), paid_on, reference }, { preserveScroll: true });
+};
 const overviewFilters = reactive({ mode: props.overview.mode || 'month', period: props.period, year: props.overview.year || '', from: props.overview.from || '', to: props.overview.to || '' });
 const overviewFilterError = ref('');
 watch(() => props.overview, (value) => {
@@ -105,7 +172,7 @@ const focusedCdhsFirmId = ref('');
 const cdhsSettings = reactive({});
 watch(() => props.cdhsFirms, (firms) => {
     Object.keys(cdhsSettings).forEach((key) => delete cdhsSettings[key]);
-    firms.forEach((firm) => { cdhsSettings[firm.id] = { regular_consulting: firm.regular_consulting }; });
+    firms.forEach((firm) => { cdhsSettings[firm.id] = { regular_consulting: firm.regular_consulting, cadence_months: firm.cadence_months || 1, start_month: firm.start_month || props.period }; });
 }, { immediate: true });
 const filteredCdhsFirms = computed(() => {
     const query = firmSearch.value.trim().toLocaleLowerCase('tr-TR');
@@ -197,7 +264,7 @@ const decide = (request, decision) => {
                     <h1 class="mt-1 text-2xl font-extrabold">{{ sectionLabel }} · Muhasebe</h1>
                     <p class="mt-1 text-sm text-slate-400">{{ section === 'overview' ? 'Fatura, tahsilat ve alacakları seçtiğiniz döneme göre izleyin.' : section === 'cdhs' ? 'Yönetmelik asgari bedeli: Ek-1 için net asgari ücretin %75’i, Ek-2 için %50’si ve izin/lisans konularının ayrı ayrı %5’i; liste dışı tesisler için net asgari ücretin en az %50’si. Daha yüksek özel fiyat girebilirsiniz.' : section === 'project' ? 'Proje grubu: Karbon, KKDİK/GBF, Sıfır Atık, Su Ayakizi, SKDM ve STBDHS dâhil.' : `${sectionLabel} tutarları manuel belirlenir; aylık vade ve tahsilat takibi burada yapılır.` }}</p>
                 </div>
-                <label v-if="section !== 'overview'" class="text-sm text-slate-300">Dönem
+                <label v-if="section !== 'overview' && section !== 'companies'" class="text-sm text-slate-300">Dönem
                     <input :value="period" type="month" class="ml-2 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-white" @change="changePeriod">
                 </label>
             </div>
@@ -209,7 +276,7 @@ const decide = (request, decision) => {
             </div>
         </section>
 
-        <section v-if="section !== 'overview'" class="grid gap-3 sm:grid-cols-3">
+        <section v-if="section !== 'overview' && section !== 'companies'" class="grid gap-3 sm:grid-cols-3">
             <div v-for="card in [
                 { label: 'Beklenen (KDV hariç)', value: summary.expected_net },
                 { label: 'Tahsil edilen (KDV hariç)', value: summary.collected_net },
@@ -256,6 +323,45 @@ const decide = (request, decision) => {
             </section>
         </section>
 
+        <section v-if="section === 'companies'" class="space-y-5">
+            <form class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5" @submit.prevent="submitAccountingCompany">
+                <div class="mb-4 flex items-center justify-between gap-3"><div><h2 class="text-lg font-bold">{{ editingCompanyId ? 'Cari bilgilerini düzelt' : 'Yeni cari firma' }}</h2><p class="mt-1 text-xs text-slate-400">Bu cari listesi Muhasebe modülüne özeldir; Çevre Takip kayıtları otomatik değiştirilmez.</p></div><button v-if="editingCompanyId" type="button" class="text-xs text-slate-400 underline" @click="companyForm.reset(); editingCompanyId = null">Düzenlemeyi iptal et</button></div>
+                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <label class="text-xs font-semibold text-slate-300">Ticari unvan *<input v-model="companyForm.title" required maxlength="255" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">Vergi dairesi<input v-model="companyForm.tax_office" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">Vergi numarası<input v-model="companyForm.tax_number" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">Luca cari kodu<input v-model="companyForm.luca_code" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">Yetkili kişi<input v-model="companyForm.contact_name" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">Telefon<input v-model="companyForm.phone" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">E-posta<input v-model="companyForm.email" type="email" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300 lg:col-span-2">Adres<textarea v-model="companyForm.address" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></textarea></label>
+                    <label class="text-xs font-semibold text-slate-300 lg:col-span-3">Not<textarea v-model="companyForm.note" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></textarea></label>
+                    <label v-if="editingCompanyId" class="text-xs font-semibold text-slate-300 lg:col-span-3">Düzeltme notu (isteğe bağlı)<input v-model="companyForm.change_note" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                </div><div class="mt-4 flex justify-end"><button :disabled="companyForm.processing" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{{ editingCompanyId ? 'Düzeltmeyi kaydet' : 'Cariyi kaydet' }}</button></div>
+            </form>
+            <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5"><h2 class="text-lg font-bold">Cari firma listesi</h2><div v-if="!accountingCompanies.length" class="mt-4 rounded-lg border border-dashed border-slate-600 p-6 text-center text-sm text-slate-400">Henüz cari firma yok.</div><div v-else class="mt-4 space-y-3"><article v-for="company in accountingCompanies" :key="company.id" class="rounded-xl border border-slate-700 bg-slate-900/30 p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0"><h3 class="font-bold">{{ company.title }} <span v-if="company.is_archived" class="ml-1 rounded bg-slate-700 px-2 py-0.5 text-[10px] text-slate-300">Arşiv</span></h3><p class="mt-1 text-xs text-slate-400">{{ company.tax_office || 'Vergi dairesi yok' }} · {{ company.tax_number || 'Vergi numarası yok' }} · Luca {{ company.luca_code || 'kodu yok' }}</p><p class="mt-1 break-words text-xs text-slate-400">{{ company.address || 'Adres eklenmemiş' }}<span v-if="company.contact_name"> · {{ company.contact_name }}</span><span v-if="company.phone"> · {{ company.phone }}</span><span v-if="company.email"> · {{ company.email }}</span></p></div><div v-if="!company.is_archived" class="flex gap-2"><button class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700" @click="editAccountingCompany(company)">Düzenle</button><button class="rounded border border-rose-500/40 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/10" @click="archiveAccountingCompany(company)">Arşivle</button></div></div><p v-if="company.note" class="mt-2 whitespace-pre-wrap text-xs text-slate-300">{{ company.note }}</p></article></div><details v-if="accountingChangeLogs.length" class="mt-4 rounded-lg border border-slate-700 p-3"><summary class="cursor-pointer text-xs font-bold text-slate-300">Son muhasebe işlemleri ({{ accountingChangeLogs.length }})</summary><div class="mt-3 max-h-72 space-y-2 overflow-auto"><p v-for="log in accountingChangeLogs" :key="log.id" class="border-t border-slate-700 pt-2 text-xs text-slate-400">{{ new Date(log.created_at).toLocaleString('tr-TR') }} · {{ log.actor }} · {{ log.type === 'company' ? 'Cari firma' : log.type === 'engagement' ? 'İş kaydı' : 'Taksit' }} #{{ log.entity_id }} · {{ log.action }}<span v-if="log.note"> · Not: {{ log.note }}</span></p></div></details></section>
+        </section>
+
+        <section v-if="section === 'project'" class="space-y-5">
+            <form class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5" @submit.prevent="submitEngagement">
+                <h2 class="text-lg font-bold">Yeni hizmet / proje işi</h2><p class="mt-1 text-sm text-slate-400">Bedeller KDV hariç girilir. Tamamlanma tarihi sonradan eklenebilir. ÇDHS, TMGD ve D sınıfı dışındaki işler için periyot yoktur. Ödeme 2 veya 3 taksit olabilir; ilk taksit iş başlangıcına, son taksit iş bitişine bağlanır. Toplam taksit tutarı iş bedeline eşit olmalıdır.</p>
+                <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label class="text-xs font-semibold text-slate-300 lg:col-span-2">Cari firma *<select v-model="engagementForm.company_id" required class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option value="">Firma seçin</option><option v-for="company in accountingCompanies.filter(row => !row.is_archived)" :key="company.id" :value="company.id">{{ company.title }}</option></select></label>
+                    <label class="text-xs font-semibold text-slate-300">Hizmet konusu *<select v-model="engagementForm.service_type" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option v-for="item in sections.filter(row => !['overview','companies','cdhs','tmgd','d_class_treatment'].includes(row.key))" :key="item.key" :value="item.key">{{ item.label }}</option></select></label>
+                    <label class="text-xs font-semibold text-slate-300 lg:col-span-2">İş / açıklama<input v-model="engagementForm.title" maxlength="255" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">İş başlangıç tarihi<input v-model="engagementForm.started_on" type="date" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">Toplam bedel · KDV hariç *<input v-model="engagementForm.total_net_amount" required min="0.01" step="0.01" type="number" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    <label class="text-xs font-semibold text-slate-300">KDV oranı<select v-model="engagementForm.vat_rate" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option :value="20">%20</option><option :value="10">%10</option><option :value="1">%1</option><option :value="0">İstisna / %0</option></select></label>
+                    <label class="text-xs font-semibold text-slate-300">Tevkifat türü<select v-model="engagementForm.withholding_type" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option value="none">Tevkifat yok</option><option value="consulting_9_10">Danışmanlık · 9/10</option><option value="road_freight_2_10">Karayolu yük taşıma · 2/10</option><option value="road_service_5_10">Taşıma hizmeti · 5/10</option><option value="other_5_10">Diğer kapsamdaki hizmet · 5/10</option><option value="manual">Muhasebe tarafından belirlenecek</option></select></label>
+                    <label class="text-xs font-semibold text-slate-300">Tevkifat oranı<select v-model="engagementForm.withholding_rate" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option :value="0">0/10</option><option :value="20">2/10</option><option :value="50">5/10</option><option :value="90">9/10</option><option :value="100">10/10</option></select></label>
+                </div>
+                <div class="mt-5 rounded-xl border border-slate-700 p-4"><div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="text-sm font-bold">Ödeme / taksit planı</h3><p class="text-xs text-slate-400">İlk taksit iş başlangıcına, son taksit iş bitişine bağlanır; arada üçüncü taksit eklenebilir.</p></div><div class="flex gap-2"><button type="button" class="rounded border border-slate-600 px-3 py-1.5 text-xs" :disabled="engagementForm.installments.length <= 2" @click="removeEngagementInstallment(engagementForm.installments.length-1)">Son taksiti kaldır</button><button type="button" class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs text-indigo-200" :disabled="engagementForm.installments.length >= 3" @click="addEngagementInstallment">Taksit ekle</button></div></div><div class="mt-3 space-y-2"><div v-for="(item,index) in engagementForm.installments" :key="index" class="grid gap-2 sm:grid-cols-[120px_1fr_1fr]"><p class="self-center text-xs font-semibold text-slate-300">{{ index === 0 ? 'Başlangıç' : index === engagementInstallmentCount-1 ? 'Bitiş' : `Ara ödeme ${index}` }}</p><input v-model="item.net_amount" required min="0.01" step="0.01" type="number" placeholder="Taksit · KDV hariç" class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><input v-model="item.planned_on" type="date" aria-label="Planlanan ödeme tarihi" class="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></div></div></div>
+                <label class="mt-4 block text-xs font-semibold text-slate-300">Not<textarea v-model="engagementForm.note" rows="2" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></textarea></label><p v-if="engagementForm.errors.installments" class="mt-2 text-sm text-rose-300">{{ engagementForm.errors.installments }}</p>
+                <div class="mt-4 flex items-center justify-between gap-3"><span class="text-xs text-slate-400">İş bedeli: {{ money(engagementForm.total_net_amount) }} · KDV dâhil: {{ money(Number(engagementForm.total_net_amount||0) * (1+Number(engagementForm.vat_rate||0)/100)) }}</span><button :disabled="engagementForm.processing" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">İşi kaydet</button></div>
+            </form>
+            <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5"><h2 class="text-lg font-bold">İş ve taksit kayıtları</h2><div v-if="!engagements.length" class="mt-4 rounded-lg border border-dashed border-slate-600 p-6 text-center text-sm text-slate-400">Henüz iş kaydı yok.</div><div v-else class="mt-4 space-y-3"><article v-for="engagement in engagements" :key="engagement.id" class="rounded-xl border border-slate-700 bg-slate-900/30 p-4"><div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-bold">{{ engagement.company }} <span class="ml-1 rounded bg-indigo-500/10 px-2 py-0.5 text-xs text-indigo-200">{{ engagement.service_label }}</span></h3><p class="mt-1 text-xs text-slate-400">{{ engagement.title || (engagement.kind === 'monthly' ? `Düzenli hizmet · ${engagement.cadence_months} ayda bir` : 'Proje işi') }} · Başlangıç {{ engagement.started_on ? day(engagement.started_on) : 'belirtilmedi' }}<span v-if="engagement.completed_on"> · Tamamlandı {{ day(engagement.completed_on) }}</span> · {{ money(engagement.total_net_amount) }} + KDV %{{ engagement.vat_rate }}<span v-if="engagement.withholding_rate > 0"> · KDV tevkifatı {{ engagement.withholding_rate / 10 }}/10</span></p></div><div class="flex gap-2"><span class="rounded-full bg-slate-700 px-3 py-1 text-xs">{{ engagement.status === 'active' ? 'Devam ediyor' : engagement.status === 'completed' ? 'Tamamlandı' : 'Arşiv' }}</span><button class="rounded border border-slate-500 px-2 py-1 text-xs text-slate-200" @click="editEngagement(engagement)">Düzelt</button><button v-if="engagement.status === 'active'" class="rounded border border-emerald-500/40 px-2 py-1 text-xs text-emerald-200" @click="markEngagementComplete(engagement)">İş bitti</button><button v-if="engagement.status !== 'archived'" class="rounded border border-rose-500/40 px-2 py-1 text-xs text-rose-200" @click="archiveEngagement(engagement)">Arşivle</button></div></div><p v-if="engagement.started_on && !engagement.installments.some(i => i.purpose === 'start' && i.invoice_issued)" class="mt-3 rounded bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200">Başlangıç faturası kesilmeli</p><p v-if="engagement.completed_on && !engagement.installments.some(i => i.purpose === 'finish' && i.invoice_issued)" class="mt-2 rounded bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200">İş tamamlandı · Bitiş faturası kesilmeli</p><div class="mt-3 space-y-2"><div v-for="item in engagement.installments" :key="item.id" class="rounded-lg border border-slate-700 p-3"><div class="flex flex-wrap items-center justify-between gap-2"><p class="text-sm font-semibold">{{ item.number }}. ödeme · {{ item.purpose === 'start' ? 'Başlangıç' : item.purpose === 'finish' ? 'Bitiş' : 'Ara ödeme' }} · {{ money(item.net_amount) }} + KDV {{ money(item.net_amount * engagement.vat_rate / 100) }} · Tevkifat {{ money(item.net_amount * engagement.vat_rate / 100 * engagement.withholding_rate / 100) }} · Fatura net tahsil {{ money(item.net_amount + item.net_amount * engagement.vat_rate / 100 - item.net_amount * engagement.vat_rate / 100 * engagement.withholding_rate / 100) }}</p><button class="rounded border border-indigo-400/40 px-2 py-1 text-xs text-indigo-200" @click="updateInstallmentInvoice(item)">{{ item.invoice_issued ? 'Faturayı düzelt' : 'Fatura bilgisi gir' }}</button><span v-if="item.invoice_issued" class="text-xs text-slate-400">Fatura {{ item.invoice_number }} · {{ day(item.invoice_date) }} · Vade {{ item.due_date ? day(item.due_date) : 'yok' }}</span></div><p v-if="item.planned_on" class="mt-1 text-xs text-slate-400">Planlanan tahsilat: {{ day(item.planned_on) }}</p><p class="mt-1 text-xs text-emerald-300">Tahsil edilen: {{ money(item.paid_net) }} · Kalan: {{ money(Math.max(0,item.net_amount-item.paid_net)) }}</p><button v-if="item.paid_net < item.net_amount" class="mt-2 rounded border border-emerald-500/40 px-2 py-1 text-xs text-emerald-200" @click="recordInstallmentPayment(item)">Tahsilat ekle · KDV hariç</button></div></div></article></div><details v-if="accountingChangeLogs.length" class="mt-4 rounded-lg border border-slate-700 p-3"><summary class="cursor-pointer text-xs font-bold text-slate-300">Son muhasebe işlemleri ({{ accountingChangeLogs.length }})</summary><div class="mt-3 max-h-72 space-y-2 overflow-auto"><p v-for="log in accountingChangeLogs" :key="log.id" class="border-t border-slate-700 pt-2 text-xs text-slate-400">{{ new Date(log.created_at).toLocaleString('tr-TR') }} · {{ log.actor }} · #{{ log.entity_id }} · {{ log.action }}<span v-if="log.note"> · Not: {{ log.note }}</span></p></div></details></section>
+        </section>
+
         <section v-if="section === 'cdhs'" class="space-y-4 rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
                 <div><h2 class="text-lg font-bold">ÇDHS fiyatlandırması</h2><p class="mt-1 text-sm text-slate-400">Ek kapsamı Çevre Takip tesis profilinden alınır. Fiyat ayrıntılarını tesis seçerek veya listeleri açarak görüntüleyin.</p></div>
@@ -288,6 +394,11 @@ const decide = (request, decision) => {
                         <label class="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-300"><input v-model="cdhsSettings[firm.id].regular_consulting" :disabled="!firm.scope_configured" type="checkbox" aria-label="Düzenli danışmanlık verilen tesis" class="rounded border-slate-500 bg-slate-800 text-emerald-500 disabled:opacity-40">Düzenli ÇDHS</label>
                     </div>
                     <p v-if="!firm.scope_configured" class="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">Kapsam seçilmedi veya tanınmıyor; düzenli listesine alınmadı ve fiyat hesabı bekletiliyor. Kapsamı Çevre Takip’te değerlendirip kaydedin.</p>
+                    <div v-if="firm.regular_consulting" class="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
+                        <label class="text-xs font-semibold text-slate-300">ÇDHS hizmet sıklığı<select v-model="cdhsSettings[firm.id].cadence_months" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option :value="1">Her ay</option><option :value="3">3 ayda bir</option><option :value="4">4 ayda bir</option></select></label>
+                        <label class="text-xs font-semibold text-slate-300">İlk hizmet ayı<input v-model="cdhsSettings[firm.id].start_month" required type="month" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"></label>
+                    </div>
+                    <p v-if="firm.regular_consulting && !firm.service_due_for_period" class="mt-2 text-xs text-slate-400">Seçili ay bu tesisin {{ firm.cadence_months }} aylık hizmet dönemine denk gelmiyor; bu ay için ÇDHS fatura kaydı oluşturulmamalı.</p>
                     <div v-if="firm.regular_consulting" class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
                         <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Asgari ücret</p><p class="mt-1 text-sm font-semibold">{{ firm.pricing ? money(firm.pricing.minimum_wage_amount) : '—' }}</p></div>
                         <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Belge bedeli %5</p><p class="mt-1 text-sm font-semibold">{{ firm.cdhs_scope === 'other' ? 'Uygulanmaz' : firm.pricing ? money(firm.pricing.document_fee_amount) : '—' }}</p></div>
@@ -296,14 +407,14 @@ const decide = (request, decision) => {
                         <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Toplam + KDV</p><p class="mt-1 text-sm font-bold">{{ firm.pricing ? money(firm.pricing.gross_total) : firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.gross_amount) : '—' }}</p></div>
                     </div>
                     <div v-if="firm.regular_consulting && firm.receivable" class="mt-3 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"><strong>{{ firm.receivable.invoice_issued ? `Fatura ${firm.receivable.invoice_number || 'kesildi'}` : 'Vade kaydı' }}</strong> · {{ firm.receivable.invoice_date ? day(firm.receivable.invoice_date) : 'Fatura tarihi yok' }} · Vade {{ firm.receivable.due_days ?? '—' }} gün · Son ödeme {{ firm.receivable.due_date ? day(firm.receivable.due_date) : '—' }}<p class="mt-1 text-emerald-300">Tahsil {{ money(firm.receivable.paid_net) }} · Kalan {{ money(firm.receivable.remaining_net) }}</p></div>
-                    <div class="mt-3 flex flex-wrap items-center gap-2"><button class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div>
+                    <div class="mt-3 flex flex-wrap items-center gap-2"><button class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.service_due_for_period && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.service_due_for_period && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div>
                 </article>
                 <div v-if="!filteredCdhsFirms.length" class="rounded-lg border border-dashed border-slate-600 p-6 text-center text-sm text-slate-400">Bu listede eşleşen tesis yok.</div>
             </div>
             <div v-else class="rounded-lg border border-dashed border-slate-600 p-5 text-center text-sm text-slate-400">Tesis fiyatlarını görmek için adını arayın veya yukarıdaki listelerden birini açın.</div>
         </section>
 
-        <section v-if="section !== 'overview'" id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
+        <section v-if="section !== 'overview' && section !== 'companies' && section !== 'project'" id="accounting-monthly-entry" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <h2 class="text-lg font-bold">{{ sectionLabel }} · Aylık fatura / vade kaydı</h2>
             <p class="mt-1 text-sm text-slate-400">{{ section === 'cdhs' ? 'ÇDHS tutarı yönetmelik asgari fiyatının altında olamaz. Ek-1/Ek-2 konuları için %5 ekleme uygulanır; liste dışı tesislerde alt sınır net asgari ücretin yarısıdır. Özel fiyat daha yüksek girilebilir.' : 'Ücreti bu hizmet için manuel belirleyin. Vade süresini gün olarak girin; son ödeme tarihi fatura kesim tarihine bu gün sayısı eklenerek hesaplanır.' }}</p>
             <form class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" @submit.prevent="submitReceivable">
@@ -362,9 +473,9 @@ const decide = (request, decision) => {
             </form>
         </section>
 
-        <section v-if="section !== 'overview'" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
+        <section v-if="section !== 'overview' && section !== 'companies'" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div><h2 class="text-lg font-bold">{{ period }} vade ve tahsilatlar</h2><p class="text-sm text-slate-400">{{ receivables.length }} tesis kaydı</p></div>
+                <div><h2 class="text-lg font-bold">{{ section === 'project' ? 'Eski vade kayıtları' : `${period} vade ve tahsilatlar` }}</h2><p class="text-sm text-slate-400">{{ receivables.length }} tesis kaydı</p></div>
             </div>
             <div v-if="!receivables.length" class="rounded-lg border border-dashed border-slate-600 p-8 text-center text-sm text-slate-400">Bu dönem için henüz vade kaydı yok. Tahsilat girişi, kayıt oluşturulduktan sonra ilgili tesis kartındaki “Tahsilat ekle” alanından yapılır.</div>
             <div v-else class="space-y-3">
