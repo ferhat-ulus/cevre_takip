@@ -9,9 +9,7 @@ use App\Models\AccountingEngagement;
 use App\Models\AccountingInstallment;
 use App\Models\AccountingPayment;
 use App\Models\AccountingReceivable;
-use App\Models\AccountingTopicSyncRequest;
 use App\Models\Firm;
-use App\Models\FirmLog;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -94,14 +92,6 @@ class AccountingController extends Controller
         $firmNames = Firm::query()->whereIn('id', $firmIds)->get(['id', 'data'])
             ->mapWithKeys(fn (Firm $firm) => [$firm->id => $firm->data['name'] ?? 'İsimsiz tesis']);
         $topicProfiles = AccountingFirmTopics::query()->whereIn('firm_id', $firmIds)->get()->keyBy('firm_id');
-        $incoming = AccountingTopicSyncRequest::query()->with(['requester:id,name', 'decider:id,name'])
-            ->where('target_module', 'accounting')->where('status', 'pending')->latest()->get();
-        $outgoing = AccountingTopicSyncRequest::query()->with(['requester:id,name', 'decider:id,name'])
-            ->where('source_module', 'accounting')->where('target_module', 'environment')
-            ->where('status', 'pending')->latest()->get();
-        $recentTopicRequests = AccountingTopicSyncRequest::query()->with(['requester:id,name', 'decider:id,name'])
-            ->whereIn('status', ['accepted', 'rejected'])->latest('decided_at')->limit(10)->get();
-
         $catalog = config('environment_permit_catalog');
         $topicOptions = static fn (array $items) => collect($items)->map(fn ($item) => ['key' => $item['key'], 'label' => $item['label']])->values();
         $today = now('Europe/Istanbul')->toDateString();
@@ -322,26 +312,9 @@ class AccountingController extends Controller
                 'receivable' => $receivable,
             ];
         })->values();
-        $serializeRequest = fn (AccountingTopicSyncRequest $sync) => [
-            'id' => $sync->id,
-            'firm_id' => $sync->firm_id,
-            'firm_name' => $firmNames[$sync->firm_id] ?? 'Silinmiş tesis',
-            'source_module' => $sync->source_module,
-            'before_topics' => $sync->before_topics,
-            'proposed_topics' => $sync->proposed_topics,
-            'requested_by' => $sync->requester?->name ?? 'Bilinmiyor',
-            'created_at' => $sync->created_at?->toIso8601String(),
-            'status' => $sync->status,
-            'decided_by' => $sync->decider?->name,
-            'decided_at' => $sync->decided_at?->toIso8601String(),
-            'decision_note' => $sync->decision_note,
-            'can_decide' => $sync->target_module === 'accounting' || $request->user()->role === 'admin',
-        ];
-
         return Inertia::render('Muhasebe', [
             'period' => $period,
             'section' => $section,
-            'showTopicApprovals' => $request->boolean('topic_approvals'),
             'sectionLabel' => $section === 'overview' ? 'Genel Bakış' : ($section === 'companies' ? 'Cari Firmalar' : self::SERVICE_SECTIONS[$section]),
             'sections' => collect(['overview' => 'Genel Bakış', 'companies' => 'Cari Firmalar'] + self::SERVICE_SECTIONS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
             'overview' => [
@@ -392,9 +365,6 @@ class AccountingController extends Controller
                 ])->values(),
             ])->values(),
             'accountingChangeLogs' => $accountingChangeLogs,
-            'incomingTopicRequests' => $incoming->map($serializeRequest)->values(),
-            'outgoingTopicRequests' => $outgoing->map($serializeRequest)->values(),
-            'recentTopicRequests' => $recentTopicRequests->map($serializeRequest)->values(),
             'topicLabels' => $topicLabels->all(),
             'permitTopics' => $topicOptions($catalog['permits'] ?? []),
             'licenseTopics' => $topicOptions($catalog['licenses'] ?? []),
@@ -723,74 +693,16 @@ class AccountingController extends Controller
             ['permit_topic_keys' => $profile['permitTopicKeys'] ?? [], 'license_topic_keys' => $profile['licenseTopicKeys'] ?? [], 'approved_at' => now()],
         );
         $proposed = ['permit_topic_keys' => array_values($values['permit_topic_keys']), 'license_topic_keys' => array_values($values['license_topic_keys'])];
-        $before = ['permit_topic_keys' => $topics->permit_topic_keys ?? [], 'license_topic_keys' => $topics->license_topic_keys ?? []];
-        if ($proposed === $before) throw ValidationException::withMessages(['permit_topic_keys' => 'Seçimlerde değişiklik yok.']);
-        $this->ensureNoPendingRequest($firm->id);
-        AccountingTopicSyncRequest::create([
-            'firm_id' => $firm->id, 'source_module' => 'accounting', 'target_module' => 'environment',
-            'before_topics' => $before, 'proposed_topics' => $proposed, 'requested_by' => $request->user()->id,
-        ]);
-
-        return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $values['period'] ?? now('Europe/Istanbul')->format('Y-m')])->with('success', 'Konu değişikliği Çevre Takip onayına gönderildi.');
-    }
-
-    public function decideTopicRequest(Request $request, AccountingTopicSyncRequest $syncRequest, string $decision)
-    {
-        abort_unless(in_array($decision, ['accept', 'reject'], true), 404);
-        $values = $request->validate(['decision_note' => [$decision === 'reject' ? 'required' : 'nullable', 'string', 'max:2000']]);
-        $isAdmin = $request->user()->role === 'admin';
-        if ($syncRequest->target_module === 'environment' && !$isAdmin) abort(403, 'Çevre Takip hedefli konu talebini yalnızca yönetici karara bağlayabilir.');
-        abort_unless($syncRequest->status === 'pending', 409, 'Bu konu talebi daha önce sonuçlandırılmış.');
-
-        DB::transaction(function () use ($request, $syncRequest, $decision, $values) {
-            $locked = AccountingTopicSyncRequest::query()->lockForUpdate()->findOrFail($syncRequest->id);
-            abort_unless($locked->status === 'pending', 409, 'Bu konu talebi daha önce sonuçlandırılmış.');
-            $snapshot = AccountingFirmTopics::query()->firstOrCreate(
-                ['firm_id' => $locked->firm_id],
-                ['permit_topic_keys' => [], 'license_topic_keys' => [], 'approved_at' => now()],
-            );
-            $current = ['permit_topic_keys' => $snapshot->permit_topic_keys ?? [], 'license_topic_keys' => $snapshot->license_topic_keys ?? []];
-            if ($decision === 'accept' && $current !== $locked->before_topics) {
-                throw ValidationException::withMessages(['decision_note' => 'Tesisin onaylı konu listesi bu talep oluşturulduktan sonra değişmiş. Güncel listeyle yeni bir talep oluşturulmalı.']);
-            }
-
-            if ($decision === 'accept') {
-                if ($locked->target_module === 'environment') {
-                    $firm = Firm::query()->lockForUpdate()->findOrFail($locked->firm_id);
-                    $data = $firm->data;
-                    $data['profile'] = array_merge($data['profile'] ?? [], $locked->proposed_topics);
-                    $data['updatedAt'] = now()->toDateTimeString();
-                    $data['updatedBy'] = $request->user()->name;
-                    $firm->data = $data;
-                    $firm->save();
-                    FirmLog::create([
-                        'firm_id' => $firm->id, 'user_id' => $request->user()->id,
-                        'action' => 'accounting_topics_approved',
-                        'description' => 'Muhasebe modülünden gelen izin/lisans konusu değişikliği onaylandı ve tesis kaydına işlendi.',
-                    ]);
-                }
-                $snapshot->permit_topic_keys = $locked->proposed_topics['permit_topic_keys'] ?? [];
-                $snapshot->license_topic_keys = $locked->proposed_topics['license_topic_keys'] ?? [];
-                $snapshot->approved_at = now();
-                $snapshot->approved_by = $request->user()->id;
-                $snapshot->save();
-                $locked->status = 'accepted';
-            } else {
-                $locked->status = 'rejected';
-            }
-            $locked->decided_by = $request->user()->id;
-            $locked->decision_note = $values['decision_note'] ?? null;
-            $locked->decided_at = now();
-            $locked->save();
-        });
-
-        return redirect()->route('accounting.index', ['section' => 'cdhs'])->with('success', $decision === 'accept' ? 'Konu değişikliği onaylandı.' : 'Konu değişikliği reddedildi.');
-    }
-
-    private function ensureNoPendingRequest(string $firmId): void
-    {
-        if (AccountingTopicSyncRequest::query()->where('firm_id', $firmId)->where('status', 'pending')->exists()) {
-            throw ValidationException::withMessages(['firm_id' => 'Bu tesis için sonuçlanmamış bir konu değişikliği var. Önce mevcut talep karara bağlanmalı.']);
+        if ($proposed['permit_topic_keys'] === ($topics->permit_topic_keys ?? []) && $proposed['license_topic_keys'] === ($topics->license_topic_keys ?? [])) {
+            throw ValidationException::withMessages(['permit_topic_keys' => 'Seçimlerde değişiklik yok.']);
         }
+
+        $topics->permit_topic_keys = $proposed['permit_topic_keys'];
+        $topics->license_topic_keys = $proposed['license_topic_keys'];
+        $topics->approved_at = now();
+        $topics->approved_by = $request->user()->id;
+        $topics->save();
+
+        return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $values['period'] ?? now('Europe/Istanbul')->format('Y-m')])->with('success', 'Muhasebe belge konuları kaydedildi.');
     }
 }

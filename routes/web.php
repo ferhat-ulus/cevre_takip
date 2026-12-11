@@ -116,12 +116,10 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         abort_unless(AppModule::where('key', 'accounting')->where('is_active', true)->exists(), 404);
         $selection = $request->validate([
             'section' => ['nullable', \Illuminate\Validation\Rule::in(['overview', 'companies', 'cdhs', 'ced_ptd', 'cys_csed_pir', 'kzcdhs', 'waste_transport', 'd_class_treatment', 'tmgd', 'project'])],
-            'topic_approvals' => ['nullable', 'boolean'],
         ]);
         $request->session()->put('active_module', 'accounting');
         return redirect()->route('accounting.index', array_filter([
             'section' => $selection['section'] ?? 'overview',
-            'topic_approvals' => !empty($selection['topic_approvals']) ? 1 : null,
         ], fn ($value) => $value !== null));
     })->middleware('module.access:accounting')->name('modules.select.accounting');
 
@@ -139,7 +137,6 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         Route::post('/api/muhasebe/cdhs/{firm}/tercihler', [AccountingController::class, 'saveCdhsSettings'])->middleware('module.write:accounting')->name('accounting.cdhs.settings');
         Route::post('/api/muhasebe/vadeler/{receivable}/tahsilatlar', [AccountingController::class, 'storePayment'])->whereNumber('receivable')->middleware('module.write:accounting')->name('accounting.payments.store');
         Route::post('/api/muhasebe/konu-degisikligi', [AccountingController::class, 'proposeTopics'])->middleware('module.write:accounting')->name('accounting.topics.propose');
-        Route::post('/api/muhasebe/konu-degisikligi/{syncRequest}/{decision}', [AccountingController::class, 'decideTopicRequest'])->whereNumber('syncRequest')->name('accounting.topics.decide');
     });
 
     Route::middleware([EnsureTmgdModuleSelected::class, 'module.access:tmgd'])->group(function () {

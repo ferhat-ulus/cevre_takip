@@ -14,13 +14,9 @@
 ## Çevre Takip ile ortak alan
 
 - Muhasebe, tesis listesini Çevre Takip'teki aktif tesislerden alır; unvanı ekranda tesis kaydından gösterir.
-- **Ortak ve eşitlenebilir tek alan çevre izin/lisans belgesi konularıdır.** Vergi dairesi ve vergi numarası muhasebeye aktarılmaz.
-- Konu listesi izin ve lisans konularını ayrı türleriyle saklar. Muhasebe hesaplaması, onaylanmış konu anlık görüntüsünü kullanır.
-- Çevre Takip'te konu değişikliği kaydedilince değişiklik muhasebeye bekleyen onay olarak bildirilir. Kabul edilene kadar muhasebenin onaylı konu anlık görüntüsü ve ona bağlı hesaplar değişmez.
-- Muhasebeden başlatılan konu değişikliği Çevre Takip'e bekleyen onay olarak iletilir. Çevre Takip'te kabul edilince ortak tesis kaydı ve muhasebenin onaylı konu anlık görüntüsü aynı işlem içinde güncellenir.
-- Her talep; önceki ve önerilen konu listesini, kaynak modülü, talep eden kullanıcı ve zaman bilgisini içerir. Kabul/ret, karar veren, karar zamanı ve ret açıklaması denetim geçmişinde saklanır.
-- Aynı tesis için sonuçlanmamış konu değişikliği varken yeni bir değişiklik gönderilirse eski değer sessizce ezilmez; çakışma gösterilir ve son onaylı değer korunur.
-- Onaylanan talebin uygulanması yeni bir karşı talep üretmez.
+- İzin/lisans konuları her modülde kendi içinde yönetilir; Muhasebe modülünde konu onayı veya bekleyen onay kuyruğu bulunmaz. Vergi dairesi ve vergi numarası muhasebeye aktarılmaz.
+- Muhasebedeki izin ve lisans konu listeleri ayrı türleriyle `accounting_firm_topics` tablosunda saklanır ve Muhasebe içinden doğrudan güncellenir. İlk kayıt oluşturulurken mevcut Çevre Takip seçimleri başlangıç değeri olarak alınabilir; sonraki değişiklikler otomatik eşitlenmez.
+- Çevre Takip'teki konu değişiklikleri yalnızca Çevre Takip kayıtlarını, Muhasebe'deki konu değişiklikleri yalnızca Muhasebe hesap girdilerini etkiler.
 
 ## Tarife ve geçiş
 
@@ -43,14 +39,14 @@
 
 - Sol menüde dört hizmet bölümü bulunur: ÇDHS, ÇED-PTD, TMGD ve Proje. Her bölüm kendi tesis/ay vade kaydını tutar.
 - ÇDHS alanında düzenli danışmanlık verilen tesis kullanıcı tarafından işaretlenir ve Ek-1, Ek-2 veya diğer kapsam seçilir.
-- Ek-1 için net aylık asgari ücretin %75'i; Ek-2 ve diğerleri için %50'si esas alınır. Ek-1/Ek-2'de onaylı izin/lisans konularının ilgili döner sermaye birim fiyatının %5'i eklenir. Ekran asgari hizmet toplamını, KDV'yi ve KDV dâhil toplamı ayrı gösterir.
+- Ek-1 için net aylık asgari ücretin %75'i; Ek-2 ve diğerleri için %50'si esas alınır. Ek-1/Ek-2'de Muhasebe modülünde kayıtlı izin/lisans konularının ilgili döner sermaye birim fiyatının %5'i eklenir. Ekran asgari hizmet toplamını, KDV'yi ve KDV dâhil toplamı ayrı gösterir.
 - Tarife yılı hizmet ayıyla eşleşmiyorsa tutar gösterilmez; yöneticiye eksik/yeni resmi tarife gerektiği belirtilir. Bakanlığın resmi listesi kaynak olarak kullanılır: [Döner Sermaye İşletmesi](https://donersermaye.csb.gov.tr/).
-- Konu eşitleme talepleri ana fiyat tablosunu kalabalıklaştırmamak için ÇDHS alanında kapalı bir ayrıntı bölümü altında durur.
+- Belge konuları ve ek kapsamı tesis bazında düzenlenir; kaydedilen seçimler Muhasebe hesaplamalarında kullanılır.
 
 ## Uygulama aşamaları
 
 1. Modül girişi, erişim ve muhasebe veri yapıları.
-2. Tesis listesi ve çevre izin/lisans konu değişikliği için çift yönlü onay kutusu.
+2. Muhasebeye özel izin/lisans konu seçimi; onay ve otomatik eşitleme olmadan doğrudan kayıt.
 3. Tarife sürümleri ve sözleşme asgari tutar kontrolü.
 4. Aylık vade/tahsilat ekranı, dönem özeti ve geçmiş kayıtlar.
 5. 2027 resmi tarife girdileri yayımlandığında ilk canlı hesapların doğrulanması.

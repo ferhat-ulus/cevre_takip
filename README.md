@@ -51,9 +51,9 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 ### Muhasebe
 
 - Sol menüde ÇDHS, ÇED-PTD, TMGD ve Proje çalışma bölümleri bulunur. Aylık vade/fatura ve tahsilat kayıtları tesis + hizmet ayı + bölüm anahtarıyla ayrı tutulur.
-- ÇDHS bölümünde düzenli danışmanlık verilen tesisler işaretlenir ve Ek-1/Ek-2/diğer kapsamı seçilir. Net asgari ücret, onaylı izin/lisans konularının Bakanlık birim bedellerinin %5'i, KDV ve KDV dâhil toplam ayrı gösterilir.
+- ÇDHS bölümünde düzenli danışmanlık verilen tesisler işaretlenir ve Ek-1/Ek-2/diğer kapsamı seçilir. Net asgari ücret, Muhasebe'de seçilmiş izin/lisans konularının Bakanlık birim bedellerinin %5'i, KDV ve KDV dâhil toplam ayrı gösterilir.
 - Çevre Takip'teki aktif tesisler muhasebe ekranında listelenir; ortak veri olarak yalnızca çevre izin ve lisans belgesi konuları kullanılır. Vergi dairesi ve vergi numarası aktarılmaz.
-- İzin/lisans konu değişiklikleri iki modül arasında talep ve onayla eşitlenir. Onaylanmamış değerler muhasebe hesabına yansımaz; önceki ve önerilen seçimler, karar ve kullanıcı bilgileri talep kaydında tutulur.
+- Muhasebedeki izin/lisans konuları Muhasebe içinde doğrudan kaydedilir; onay kuyruğu ve modüller arası otomatik eşitleme kullanılmaz. Çevre Takip ve Muhasebe konu seçimleri birbirinden bağımsızdır; Çevre Takip verileri başlangıçta muhasebe kaydı oluşurken kopyalanabilir, sonraki değişiklikler otomatik taşınmaz.
 - Tesis ve hizmet ayı başına KDV hariç aylık vade tutarı, gün cinsinden vade süresi ve isteğe bağlı fatura bilgisi kaydedilebilir. Fatura kesim tarihiyle son ödeme tarihi otomatik hesaplanır; tahsilatlar kısmi girişleri destekler.
 - Tahsilat ve vade ekranlarında KDV hariç asıl tutarlar gösterilir; KDV ve KDV dâhil toplam %20 oran üzerinden ayrıca hesaplanır ve her vade kaydında oran saklanır.
 - Asgari tarife tutarı ile fiilî sözleşme tutarı ayrı tutulur. 2026 ve önceki dönemlerin tutarları korunur; yeni yönetmelik dönemi 1 Ocak 2027'den başlar. 2027 resmi tarife girdileri yayımlandıktan sonra dönem sürümü eklenir.
@@ -96,7 +96,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - **Grafikler ve raporlar:** Chart.js, Vue Chart.js ve PDF/görsel dışa aktarma araçları.
 
 Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır. Teklif kayıtları offers, fiyat değişiklik geçmişi offer_price_histories tablolarında tutulur; konu etiketleri config/offer_tags.php kataloğundan alınır. TMGD tesisi, yükümlülük kaydı ve gerçekleşen ziyaretler sırasıyla tmgd_facilities, tmgd_obligation_entries ve tmgd_visits tablolarında tutulur.
-Muhasebe vade kayıtları accounting_receivables ve accounting_payments tablolarında; onaylanmış izin/lisans konu kopyası accounting_firm_topics tablosunda; iki yönlü konu değişiklik talepleri accounting_topic_sync_requests tablosunda tutulur.
+Muhasebe vade kayıtları accounting_receivables ve accounting_payments tablolarında; Muhasebe içinde yönetilen izin/lisans konu seçimi accounting_firm_topics tablosunda tutulur. Eski konu değişikliği talepleri accounting_topic_sync_requests tablosunda tarihsel olarak kalabilir; etkin onay akışında kullanılmaz.
 
 Mevzuat yükümlülüklerinin hesaplanması app/Services/ComplianceEngine.php içindedir. Varsayılan ve dinamik yükümlülükleri birlikte almak için ComplianceEngine::getAll() kullanılmalıdır.
 
