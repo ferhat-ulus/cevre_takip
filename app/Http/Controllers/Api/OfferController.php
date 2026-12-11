@@ -32,7 +32,7 @@ class OfferController extends Controller
         $today = CarbonImmutable::today('Europe/Istanbul');
         $weekStart = $today->startOfWeek(CarbonImmutable::MONDAY)->toDateString();
         $weekEnd = $today->endOfWeek(CarbonImmutable::SUNDAY)->toDateString();
-        $base = Offer::query()->with('preparer:id,name');
+        $base = Offer::query()->with(['preparer:id,name', 'noteHistory']);
         $active = (clone $base)->where('status', 'bekleniyor');
 
         $followups = (clone $active)->whereNotNull('follow_up_date')->whereDate('follow_up_date', '<=', $today)
@@ -84,7 +84,7 @@ class OfferController extends Controller
         $offer->load(['priceHistory.user:id,name', 'revisionHistory.user:id,name']);
         $values = $offer->only([
             'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number',
-            'contact_name', 'contact_phone', 'contact_email', 'address', 'tags',
+            'contact_name', 'contact_phone', 'contact_email', 'additional_phones', 'additional_emails', 'address', 'tags',
             'source_type', 'source_detail', 'inquiry_date', 'sent_date', 'follow_up_date',
             'preparer_id', 'status', 'net_amount', 'note',
         ]);
@@ -130,7 +130,13 @@ class OfferController extends Controller
                 if ($syncName) $this->syncFirmName($values['firm_id'], $values['customer_name'], $request->user()->name);
                 if ($values['status'] === 'olumlu') $this->syncFirmDetails($values['firm_id'], $values, $request->user()->name);
             }
-            return Offer::create($values);
+            $offer = Offer::create($values);
+            if (trim((string) $offer->note) !== '') {
+                $offer->noteHistory()->create([
+                    'action' => 'added', 'note' => trim((string) $offer->note), 'changed_by' => $request->user()->id,
+                ]);
+            }
+            return $offer;
         });
 
         return redirect()->route('offers.index')->with('success', 'Teklif kaydı oluşturuldu.');
@@ -168,10 +174,21 @@ class OfferController extends Controller
                 }
             }
 
+            $oldNote = trim((string) $locked->note);
+            $newNote = trim((string) ($values['note'] ?? ''));
+            if ($oldNote !== $newNote) {
+                $locked->noteHistory()->create([
+                    'action' => $oldNote === '' ? 'added' : 'edited',
+                    'note' => $newNote === '' ? '(Not içeriği temizlendi)' : $newNote,
+                    'previous_note' => $oldNote ?: null,
+                    'changed_by' => $request->user()->id,
+                ]);
+            }
+
             unset($values['sync_firm_name']);
             $trackedFields = [
                 'firm_id', 'customer_type', 'customer_name', 'tax_office', 'tax_number', 'contact_name',
-                'contact_phone', 'contact_email', 'address', 'tags', 'source_type', 'source_detail',
+                'contact_phone', 'contact_email', 'additional_phones', 'additional_emails', 'address', 'tags', 'source_type', 'source_detail',
                 'inquiry_date', 'sent_date', 'follow_up_date', 'preparer_id', 'status', 'net_amount',
                 'note', 'cdhs_pricing_snapshot',
             ];
@@ -230,6 +247,37 @@ class OfferController extends Controller
         return redirect()->route('offers.index')->with('success', 'Silme talebi yönetici onayına gönderildi. Teklif onaylanana kadar listede kalacak.');
     }
 
+    public function addNote(Request $request, Offer $offer)
+    {
+        $values = $request->validate(['note' => ['required', 'string', 'min:1', 'max:5000']]);
+        DB::transaction(function () use ($request, $offer, $values): void {
+            $locked = Offer::query()->lockForUpdate()->findOrFail($offer->id);
+            $previous = trim((string) $locked->note);
+            $addition = trim($values['note']);
+            $locked->note = $previous === '' ? $addition : $previous."\n\n".$addition;
+            $locked->save();
+            $locked->noteHistory()->create(['action' => 'added', 'note' => $addition, 'previous_note' => $previous ?: null, 'changed_by' => $request->user()->id]);
+        });
+
+        return back()->with('success', 'Teklif notu eklendi.');
+    }
+
+    public function editNote(Request $request, Offer $offer)
+    {
+        $values = $request->validate(['note' => ['required', 'string', 'min:1', 'max:5000']]);
+        DB::transaction(function () use ($request, $offer, $values): void {
+            $locked = Offer::query()->lockForUpdate()->findOrFail($offer->id);
+            $previous = trim((string) $locked->note);
+            $next = trim($values['note']);
+            if ($previous === $next) return;
+            $locked->note = $next;
+            $locked->save();
+            $locked->noteHistory()->create(['action' => 'edited', 'note' => $next, 'previous_note' => $previous ?: null, 'changed_by' => $request->user()->id]);
+        });
+
+        return back()->with('success', 'Teklif notu güncellendi.');
+    }
+
     public function decideDeletion(Request $request, int $id, string $decision)
     {
         abort_unless(in_array($decision, ['approve', 'reject'], true), 404);
@@ -262,6 +310,15 @@ class OfferController extends Controller
         if ($request->filled('contact_phone')) {
             $request->merge(['contact_phone' => $this->normalizeTurkishMobilePhone((string) $request->input('contact_phone'))]);
         }
+        $additionalPhones = array_values(array_filter(array_map(fn ($phone) => $this->normalizeTurkishMobilePhone((string) $phone), (array) $request->input('additional_phones', [])), fn ($phone) => trim($phone) !== ''));
+        $additionalEmails = array_values(array_filter(array_map(fn ($email) => trim((string) $email), (array) $request->input('additional_emails', [])), fn ($email) => $email !== ''));
+        if (blank($request->input('contact_phone')) && $additionalPhones) {
+            $request->merge(['contact_phone' => array_shift($additionalPhones)]);
+        }
+        if (blank($request->input('contact_email')) && $additionalEmails) {
+            $request->merge(['contact_email' => array_shift($additionalEmails)]);
+        }
+        $request->merge(['additional_phones' => $additionalPhones, 'additional_emails' => $additionalEmails]);
         $validated = $request->validate([
             'firm_id' => ['nullable', 'required_if:customer_type,existing', 'string', 'exists:firms,id'],
             'customer_type' => ['required', Rule::in(['existing', 'prospect'])],
@@ -271,6 +328,10 @@ class OfferController extends Controller
             'contact_name' => ['nullable', 'string', 'max:180'],
             'contact_phone' => ['nullable', 'string', 'regex:/^05\d{2} \d{3} \d{2} \d{2}$/'],
             'contact_email' => ['nullable', 'email', 'max:255'],
+            'additional_phones' => ['nullable', 'array', 'max:10'],
+            'additional_phones.*' => ['string', 'regex:/^05\d{2} \d{3} \d{2} \d{2}$/'],
+            'additional_emails' => ['nullable', 'array', 'max:10'],
+            'additional_emails.*' => ['email', 'max:255'],
             'address' => ['nullable', 'string', 'max:2000'],
             'tags' => ['required', 'array', 'min:1'],
             'tags.*' => ['required', 'string', 'distinct', Rule::in(config('offer_tags'))],
@@ -468,7 +529,14 @@ class OfferController extends Controller
             'customer_type' => $offer->customer_type, 'customer_name' => $offer->customer_name,
             'contact_name' => $offer->contact_name, 'contact_phone' => $offer->contact_phone,
             'contact_email' => $offer->contact_email,
+            'additional_phones' => $offer->additional_phones ?? [],
+            'additional_emails' => $offer->additional_emails ?? [],
             'note' => $offer->note,
+            'note_history' => $offer->noteHistory->map(fn ($item) => [
+                'id' => $item->id, 'action' => $item->action, 'note' => $item->note,
+                'previous_note' => $item->previous_note, 'changed_by' => $item->user?->name ?? 'Bilinmiyor',
+                'created_at' => $item->created_at?->toIso8601String(),
+            ])->values(),
             'tags' => $offer->tags ?? [], 'source_type' => $offer->source_type, 'source_detail' => $offer->source_detail,
             'inquiry_date' => $offer->inquiry_date?->toDateString(), 'sent_date' => $offer->sent_date?->toDateString(),
             'follow_up_date' => $followUpDate, 'preparer' => $offer->preparer?->name,
@@ -510,7 +578,7 @@ class OfferController extends Controller
     private function statusOptions(): array
     {
         return [
-            ['value' => 'bekleniyor', 'label' => 'Bekleniyor'], ['value' => 'olumlu', 'label' => 'Olumlu'],
+            ['value' => 'bekleniyor', 'label' => 'Değerlendiriliyor'], ['value' => 'olumlu', 'label' => 'Olumlu'],
             ['value' => 'olumsuz', 'label' => 'Olumsuz'], ['value' => 'iptal', 'label' => 'İptal'],
         ];
     }

@@ -709,6 +709,7 @@ class AccountingController extends Controller
         $licenseKeys = array_column(config('environment_permit_catalog.licenses'), 'key');
         $values = $request->validate([
             'firm_id' => ['required', 'string', 'exists:firms,id'],
+            'period' => ['nullable', 'date_format:Y-m'],
             'permit_topic_keys' => ['required', 'array', 'max:20'],
             'permit_topic_keys.*' => ['string', 'distinct', Rule::in($permitKeys)],
             'license_topic_keys' => ['required', 'array', 'max:100'],
@@ -729,7 +730,7 @@ class AccountingController extends Controller
             'before_topics' => $before, 'proposed_topics' => $proposed, 'requested_by' => $request->user()->id,
         ]);
 
-        return redirect()->route('accounting.index')->with('success', 'Konu değişikliği Çevre Takip onayına gönderildi.');
+        return redirect()->route('accounting.index', ['section' => 'cdhs', 'period' => $values['period'] ?? now('Europe/Istanbul')->format('Y-m')])->with('success', 'Konu değişikliği Çevre Takip onayına gönderildi.');
     }
 
     public function decideTopicRequest(Request $request, AccountingTopicSyncRequest $syncRequest, string $decision)
@@ -782,7 +783,7 @@ class AccountingController extends Controller
             $locked->save();
         });
 
-        return redirect()->route('accounting.index')->with('success', $decision === 'accept' ? 'Konu değişikliği onaylandı.' : 'Konu değişikliği reddedildi.');
+        return redirect()->route('accounting.index', ['section' => 'cdhs'])->with('success', $decision === 'accept' ? 'Konu değişikliği onaylandı.' : 'Konu değişikliği reddedildi.');
     }
 
     private function ensureNoPendingRequest(string $firmId): void

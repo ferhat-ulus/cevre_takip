@@ -135,6 +135,7 @@ const submitOverviewFilters = () => {
 const selectedFirmId = reactive({ value: props.firms[0]?.id || '' });
 const topicSelection = reactive({ permit_topic_keys: [], license_topic_keys: [] });
 const selectedFirm = computed(() => props.firms.find((firm) => String(firm.id) === String(selectedFirmId.value)) || null);
+const topicEditorOpen = ref(false);
 const accountingFirmSearch = ref('');
 const accountingFirmSearchFocused = ref(false);
 const accountingFirmMatches = computed(() => {
@@ -253,6 +254,30 @@ const submitTopicProposal = () => router.post('/api/muhasebe/konu-degisikligi', 
     permit_topic_keys: topicSelection.permit_topic_keys,
     license_topic_keys: topicSelection.license_topic_keys,
 }, { preserveScroll: true });
+const openTopicEditor = (firm) => {
+    selectedFirmId.value = firm.id;
+    topicSelection.permit_topic_keys = [...(firm.topics?.permit_topic_keys || [])];
+    topicSelection.license_topic_keys = [...(firm.topics?.license_topic_keys || [])];
+    topicEditorOpen.value = true;
+};
+const saveTopicEditor = () => {
+    if (!selectedFirm.value) return;
+    const firm = selectedFirm.value;
+    const topicsChanged = JSON.stringify([...(firm.topics?.permit_topic_keys || [])].sort()) !== JSON.stringify([...topicSelection.permit_topic_keys].sort())
+        || JSON.stringify([...(firm.topics?.license_topic_keys || [])].sort()) !== JSON.stringify([...topicSelection.license_topic_keys].sort());
+    router.post(`/api/muhasebe/cdhs/${firm.id}/tercihler`, { ...cdhsSettings[firm.id], period: props.period }, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (!topicsChanged) { topicEditorOpen.value = false; return; }
+            router.post('/api/muhasebe/konu-degisikligi', {
+            firm_id: firm.id,
+            period: props.period,
+            permit_topic_keys: topicSelection.permit_topic_keys,
+            license_topic_keys: topicSelection.license_topic_keys,
+            }, { preserveScroll: true, onSuccess: () => { topicEditorOpen.value = false; } });
+        },
+    });
+};
 const decide = (request, decision) => {
     const decisionNote = decision === 'reject' ? window.prompt('Ret gerekçesini yazın:') : '';
     if (decision === 'reject' && !decisionNote?.trim()) return;
@@ -404,7 +429,7 @@ const decide = (request, decision) => {
                         <label class="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-300"><input v-model="cdhsSettings[firm.id].regular_consulting" type="checkbox" aria-label="Düzenli danışmanlık verilen tesis" class="rounded border-slate-500 bg-slate-800 text-emerald-500">Düzenli ÇDHS</label>
                     </div>
                     <div class="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
-                        <label class="text-xs font-semibold text-slate-300">Muhasebe ÇDHS ek kapsamı<select v-model="cdhsSettings[firm.id].cdhs_scope" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option value="">Ek kapsam seçin</option><option value="ek1">Ek-1</option><option value="ek2">Ek-2</option><option value="other">Kapsam dışı / diğer</option></select></label>
+                        <div class="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300">Ek kapsam: <strong>{{ firm.scope_label || 'Belirtilmemiş' }}</strong></div>
                         <div v-if="!firm.scope_configured" class="self-end rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">Fiyat hesabı için ek kapsamı burada belirleyin. Bu tercih muhasebe kaydında tutulur.</div>
                     </div>
                     <div v-if="firm.regular_consulting" class="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
@@ -420,7 +445,7 @@ const decide = (request, decision) => {
                         <div class="rounded-lg bg-slate-800/70 p-2"><p class="text-[10px] text-slate-400">Toplam + KDV</p><p class="mt-1 text-sm font-bold">{{ firm.pricing ? money(firm.pricing.gross_total) : firm.cdhs_scope === 'other' && firm.receivable ? money(firm.receivable.gross_amount) : '—' }}</p></div>
                     </div>
                     <div v-if="firm.regular_consulting && firm.receivable" class="mt-3 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"><strong>{{ firm.receivable.invoice_issued ? `Fatura ${firm.receivable.invoice_number || 'kesildi'}` : 'Vade kaydı' }}</strong> · {{ firm.receivable.invoice_date ? day(firm.receivable.invoice_date) : 'Fatura tarihi yok' }} · Vade {{ firm.receivable.due_days ?? '—' }} gün · Son ödeme {{ firm.receivable.due_date ? day(firm.receivable.due_date) : '—' }}<p class="mt-1 text-emerald-300">Tahsil {{ money(firm.receivable.paid_net) }} · Kalan {{ money(firm.receivable.remaining_net) }}</p></div>
-                    <div class="mt-3 flex flex-wrap items-center gap-2"><button class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.service_due_for_period && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.service_due_for_period && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div>
+                    <div class="mt-3 flex flex-wrap items-center gap-2"><button type="button" class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="openTopicEditor(firm)">Ek kapsam ve belge konuları</button><button class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold hover:bg-slate-700" @click="saveCdhsSettings(firm)">Tercihi kaydet</button><template v-if="firm.regular_consulting && firm.service_due_for_period && firm.pricing && !firm.receivable"><button class="rounded bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600" @click="prepareCdhsReceivable(firm)">Asgari tutarla kayıt</button><button class="rounded border border-indigo-400/50 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/10" @click="prepareCdhsSpecialPrice(firm)">Özel fiyat gir</button></template><button v-else-if="firm.regular_consulting && firm.service_due_for_period && firm.cdhs_scope === 'other' && !firm.receivable" class="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700" @click="prepareCdhsManualReceivable(firm)">Manuel tutar gir</button></div>
                 </article>
                 <div v-if="!filteredCdhsFirms.length" class="rounded-lg border border-dashed border-slate-600 p-6 text-center text-sm text-slate-400">Bu listede eşleşen tesis yok.</div>
             </div>
@@ -520,60 +545,25 @@ const decide = (request, decision) => {
             </div>
         </section>
 
-        <section v-if="section === 'cdhs'" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
+        <section v-if="section === 'cdhs' && (incomingTopicRequests.length || outgoingTopicRequests.length || recentTopicRequests.length)" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
             <details>
-                <summary class="cursor-pointer text-sm font-bold text-slate-200">Çevre izin ve lisans konu eşitleme <span class="ml-1 text-xs font-normal text-slate-400">· {{ incomingTopicRequests.length + outgoingTopicRequests.length }} bekleyen</span></summary>
-                <p class="mt-2 text-xs text-slate-400">Sadece izin/lisans konuları ortaklaşır; değişiklikler onaylanınca uygulanır.</p>
-            <div v-if="incomingTopicRequests.length" class="mt-4 space-y-3">
-                <article v-for="request in incomingTopicRequests" :key="request.id" class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div><h3 class="font-bold">{{ request.firm_name }}</h3><p class="mt-1 text-xs text-slate-400">Çevre Takip tarafından · {{ request.requested_by }} · {{ new Date(request.created_at).toLocaleString('tr-TR') }}</p></div>
-                        <div v-if="request.can_decide" class="flex gap-2">
-                            <button class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white" @click="decide(request, 'accept')">Onayla</button>
-                            <button class="rounded-lg border border-rose-500/50 px-3 py-2 text-xs font-bold text-rose-300" @click="decide(request, 'reject')">Reddet</button>
-                        </div>
-                    </div>
-                    <div class="mt-3 grid gap-3 text-xs sm:grid-cols-2">
-                        <div><p class="mb-1 font-bold text-slate-400">Onaylı konular</p><p>{{ topicNames(request.before_topics).join(' · ') || 'Konu seçilmemiş' }}</p></div>
-                        <div><p class="mb-1 font-bold text-amber-300">Önerilen konular</p><p>{{ topicNames(request.proposed_topics).join(' · ') || 'Konu seçilmemiş' }}</p></div>
-                    </div>
-                </article>
-            </div>
-            <div v-else class="mt-4 rounded-lg bg-slate-900/30 p-4 text-sm text-slate-400">Muhasebe onayı bekleyen konu değişikliği yok.</div>
-            <div v-if="outgoingTopicRequests.length" class="mt-3 rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-4">
-                <p class="text-sm font-bold">Çevre Takip onayı bekleyen {{ outgoingTopicRequests.length }} talep</p>
-                <p v-for="request in outgoingTopicRequests" :key="request.id" class="mt-2 text-xs text-slate-300">{{ request.firm_name }} · {{ topicNames(request.proposed_topics).join(' · ') || 'Konu seçilmemiş' }}</p>
-            </div>
-            <details v-if="recentTopicRequests.length" class="mt-3 rounded-lg border border-slate-700 p-4">
-                <summary class="cursor-pointer text-sm font-semibold text-slate-300">Sonuçlanan konu değişiklikleri ({{ recentTopicRequests.length }})</summary>
-                <div class="mt-3 space-y-3">
-                    <article v-for="request in recentTopicRequests" :key="request.id" class="border-t border-slate-700 pt-3 text-xs">
-                        <p class="font-bold">{{ request.firm_name }} · {{ request.status === 'accepted' ? 'Onaylandı' : 'Reddedildi' }}</p>
-                        <p class="mt-1 text-slate-400">Talep eden {{ request.requested_by }} · {{ request.decided_by || 'Bilinmiyor' }} · {{ request.decided_at ? new Date(request.decided_at).toLocaleString('tr-TR') : '' }}</p>
-                        <p class="mt-1 text-slate-300">Önce: {{ topicNames(request.before_topics).join(' · ') || 'Konu seçilmemiş' }}</p>
-                        <p class="mt-1 text-slate-300">Öneri: {{ topicNames(request.proposed_topics).join(' · ') || 'Konu seçilmemiş' }}</p>
-                        <p v-if="request.decision_note" class="mt-1 text-amber-200">Not: {{ request.decision_note }}</p>
+                <summary class="cursor-pointer text-sm font-bold text-slate-200">Belge konusu değişiklikleri <span class="ml-1 text-xs font-normal text-slate-400">· {{ incomingTopicRequests.length + outgoingTopicRequests.length }} bekleyen</span></summary>
+                <p class="mt-2 text-xs text-slate-400">Konu değişiklikleri diğer modülün onayıyla uygulanır.</p>
+                <div v-if="incomingTopicRequests.length" class="mt-4 space-y-3">
+                    <article v-for="request in incomingTopicRequests" :key="request.id" class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+                        <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-bold">{{ request.firm_name }}</h3><p class="mt-1 text-xs text-slate-400">Çevre Takip tarafından · {{ request.requested_by }} · {{ new Date(request.created_at).toLocaleString('tr-TR') }}</p></div><div v-if="request.can_decide" class="flex gap-2"><button class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white" @click="decide(request, 'accept')">Onayla</button><button class="rounded-lg border border-rose-500/50 px-3 py-2 text-xs font-bold text-rose-300" @click="decide(request, 'reject')">Reddet</button></div></div>
+                        <div class="mt-3 grid gap-3 text-xs sm:grid-cols-2"><div><p class="mb-1 font-bold text-slate-400">Onaylı konular</p><p>{{ topicNames(request.before_topics).join(' · ') || 'Konu seçilmemiş' }}</p></div><div><p class="mb-1 font-bold text-amber-300">Önerilen konular</p><p>{{ topicNames(request.proposed_topics).join(' · ') || 'Konu seçilmemiş' }}</p></div></div>
                     </article>
                 </div>
-            </details>
-            <div class="mt-5 grid gap-4 border-t border-slate-700 pt-4 md:grid-cols-[minmax(220px,1fr)_2fr]">
-                <label class="text-xs font-semibold text-slate-300">Konu değişikliği yapılacak tesis
-                    <select v-model="selectedFirmId.value" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
-                        <option v-for="firm in firms" :key="firm.id" :value="firm.id">{{ firm.name }}</option>
-                    </select>
-                </label>
-                <div v-if="selectedFirm" class="grid gap-4 sm:grid-cols-2">
-                    <fieldset><legend class="mb-2 text-xs font-bold text-slate-300">Çevre izin konuları</legend><div class="max-h-52 space-y-1 overflow-y-auto rounded-lg border border-slate-700 p-2">
-                        <label v-for="topic in permitTopics" :key="topic.key" class="flex gap-2 text-xs text-slate-300"><input v-model="topicSelection.permit_topic_keys" type="checkbox" :value="topic.key" class="rounded border-slate-500 bg-slate-800 text-emerald-500">{{ topic.label }}</label>
-                    </div></fieldset>
-                    <fieldset><legend class="mb-2 text-xs font-bold text-slate-300">Çevre lisans konuları</legend><div class="max-h-52 space-y-1 overflow-y-auto rounded-lg border border-slate-700 p-2">
-                        <label v-for="topic in licenseTopics" :key="topic.key" class="flex gap-2 text-xs text-slate-300"><input v-model="topicSelection.license_topic_keys" type="checkbox" :value="topic.key" class="rounded border-slate-500 bg-slate-800 text-emerald-500">{{ topic.label }}</label>
-                    </div></fieldset>
-                    <div class="sm:col-span-2"><button class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-500" @click="submitTopicProposal">Çevre Takip onayına gönder</button><p class="mt-1 text-xs text-slate-400">Talep kabul edilmeden tesisin ortak konu kaydı değişmez.</p></div>
-                </div>
-            </div>
+                <p v-if="outgoingTopicRequests.length" class="mt-3 rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-4 text-sm">Çevre Takip onayı bekleyen {{ outgoingTopicRequests.length }} talep: {{ outgoingTopicRequests.map(request => request.firm_name).join(' · ') }}</p>
+                <details v-if="recentTopicRequests.length" class="mt-3 rounded-lg border border-slate-700 p-4"><summary class="cursor-pointer text-sm font-semibold text-slate-300">Sonuçlananlar ({{ recentTopicRequests.length }})</summary><article v-for="request in recentTopicRequests" :key="request.id" class="border-t border-slate-700 pt-3 text-xs"><p class="font-bold">{{ request.firm_name }} · {{ request.status === 'accepted' ? 'Onaylandı' : 'Reddedildi' }}</p><p class="mt-1 text-slate-400">{{ request.requested_by }} · {{ request.decided_by || 'Bilinmiyor' }} · {{ request.decided_at ? new Date(request.decided_at).toLocaleString('tr-TR') : '' }}</p><p class="mt-1">Önce: {{ topicNames(request.before_topics).join(' · ') || 'Konu seçilmemiş' }}</p><p>Öneri: {{ topicNames(request.proposed_topics).join(' · ') || 'Konu seçilmemiş' }}</p><p v-if="request.decision_note" class="text-amber-200">Not: {{ request.decision_note }}</p></article></details>
             </details>
         </section>
+
+        <div v-if="topicEditorOpen && selectedFirm" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4" @click.self="topicEditorOpen = false"><section role="dialog" aria-modal="true" class="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-600 bg-[#1e293b] p-5 text-slate-100 shadow-2xl"><div class="flex items-start justify-between gap-3"><div><h2 class="text-lg font-bold">Ek kapsam ve belge konuları</h2><p class="mt-1 text-sm text-slate-400">{{ selectedFirm.name }} · Konu değişiklikleri karşı modül onayından sonra uygulanır.</p></div><button type="button" class="px-2 text-xl" @click="topicEditorOpen = false">×</button></div>
+            <label class="mt-4 block max-w-sm text-xs font-semibold text-slate-300">Muhasebe ek kapsamı<select v-model="cdhsSettings[selectedFirm.id].cdhs_scope" class="mt-1 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white"><option value="">Ek kapsam seçin</option><option value="ek1">Ek-1</option><option value="ek2">Ek-2</option><option value="other">Kapsam dışı / diğer</option></select></label>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2"><fieldset><legend class="mb-2 text-xs font-bold text-slate-300">Çevre izin konuları</legend><div class="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-700 p-2"><label v-for="topic in permitTopics" :key="topic.key" class="flex gap-2 text-xs text-slate-300"><input v-model="topicSelection.permit_topic_keys" type="checkbox" :value="topic.key" class="rounded border-slate-500 bg-slate-800 text-emerald-500">{{ topic.label }}</label></div></fieldset><fieldset><legend class="mb-2 text-xs font-bold text-slate-300">Çevre lisans konuları</legend><div class="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-700 p-2"><label v-for="topic in licenseTopics" :key="topic.key" class="flex gap-2 text-xs text-slate-300"><input v-model="topicSelection.license_topic_keys" type="checkbox" :value="topic.key" class="rounded border-slate-500 bg-slate-800 text-emerald-500">{{ topic.label }}</label></div></fieldset></div>
+            <div class="mt-5 flex flex-wrap items-center justify-end gap-2"><button type="button" class="rounded-lg border border-slate-600 px-4 py-2 text-sm" @click="topicEditorOpen = false">İptal</button><button type="button" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white" @click="saveTopicEditor">Kaydet ve onaya gönder</button></div></section></div>
     </div>
 </template>
 

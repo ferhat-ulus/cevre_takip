@@ -12,11 +12,13 @@ const updateConfirmation = ref(false);
 const noteModalOpen = ref(false);
 const form = useForm(props.offer ? { ...props.offer } : {
     firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
-    contact_name: '', contact_phone: '', contact_email: '', address: '', tags: [],
+    contact_name: '', contact_phone: '', contact_email: '', additional_phones: [], additional_emails: [], address: '', tags: [],
     source_type: 'web', source_detail: '', inquiry_date: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
     sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', note: '', sync_firm_name: false,
     cdhs_pricing_snapshot: null, cdhs_permit_scope: 'other', cdhs_permit_topic_keys: [], cdhs_license_topic_keys: [],
 });
+form.additional_phones ||= [];
+form.additional_emails ||= [];
 function formatTurkishMobilePhone(value) {
     let digits = String(value ?? '').replace(/\D/g, '');
     if (digits.startsWith('0090') && digits.length === 14) digits = `0${digits.slice(4)}`;
@@ -41,6 +43,14 @@ function formatPhoneInput(event) {
     }
     input.setSelectionRange(cursor, cursor);
 }
+function formatAdditionalPhoneInput(event, index) {
+    form.additional_phones[index] = formatTurkishMobilePhone(event.target.value);
+    event.target.value = form.additional_phones[index];
+}
+const addAdditionalPhone = () => form.additional_phones.push('');
+const removeAdditionalPhone = index => form.additional_phones.splice(index, 1);
+const addAdditionalEmail = () => form.additional_emails.push('');
+const removeAdditionalEmail = index => form.additional_emails.splice(index, 1);
 const followUpTouched = ref(false);
 const priceRevealed = ref(!isEditing.value);
 const firmQuery = ref('');
@@ -185,6 +195,8 @@ const chooseFirm = () => {
     form.contact_name = firm.contact_name || '';
     form.contact_phone = formatTurkishMobilePhone(firm.contact_phone || '');
     form.contact_email = firm.contact_email || '';
+    form.additional_phones = [];
+    form.additional_emails = [];
     form.address = firm.address || '';
     form.cdhs_permit_scope = firm.permit_scope || 'other';
     form.cdhs_permit_topic_keys = [...(firm.permit_topic_keys || [])];
@@ -261,8 +273,8 @@ const useCdhsMinimum = () => {
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Vergi dairesi<input v-model="form.tax_office" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Vergi numarası<input v-model="form.tax_number" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">İletişim kişisi<input v-model="form.contact_name" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
-                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Cep telefonu<input v-model="form.contact_phone" type="tel" inputmode="tel" maxlength="14" autocomplete="tel-national" placeholder="0535 111 12 34" title="05xx xxx xx xx biçiminde girin; +90 ile yapıştırılan numaralar otomatik düzenlenir." @input="formatPhoneInput" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><span class="mt-1 block text-[11px] font-normal text-slate-500">Örnek: 0535 111 12 34 · +90 ile yapıştırılan numara otomatik düzenlenir.</span><span v-if="form.errors.contact_phone" class="mt-1 block text-xs font-normal text-rose-600">{{ form.errors.contact_phone }}</span></label>
-                    <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">E-posta<input v-model="form.contact_email" type="email" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <div class="text-xs font-semibold text-slate-600 dark:text-slate-300"><label>Cep telefonu (ana)<input v-model="form.contact_phone" type="tel" inputmode="tel" maxlength="14" autocomplete="tel-national" placeholder="0535 111 12 34" title="05xx xxx xx xx biçiminde girin; +90 ile yapıştırılan numaralar otomatik düzenlenir." @input="formatPhoneInput" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label><span class="mt-1 block text-[11px] font-normal text-slate-500">Örnek: 0535 111 12 34 · İlk numara ana iletişim numarası olarak kalır.</span><label v-for="(phone, index) in form.additional_phones" :key="`phone-${index}`" class="mt-2 block">Ek telefon {{ index + 1 }}<span class="mt-1 flex gap-2"><input :value="phone" type="tel" inputmode="tel" maxlength="14" placeholder="0535 111 12 34" @input="formatAdditionalPhoneInput($event, index)" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><button type="button" class="rounded border px-2" @click="removeAdditionalPhone(index)">Kaldır</button></span></label><button type="button" class="mt-2 text-xs font-semibold text-brand-700 dark:text-brand-300" @click="addAdditionalPhone">+ Ek telefon</button><span v-if="form.errors.contact_phone" class="mt-1 block text-xs font-normal text-rose-600">{{ form.errors.contact_phone }}</span></div>
+                    <div class="text-xs font-semibold text-slate-600 dark:text-slate-300"><label>E-posta (ana)<input v-model="form.contact_email" type="email" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label><label v-for="(email, index) in form.additional_emails" :key="`email-${index}`" class="mt-2 block">Ek e-posta {{ index + 1 }}<span class="mt-1 flex gap-2"><input v-model="form.additional_emails[index]" type="email" class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><button type="button" class="rounded border px-2" @click="removeAdditionalEmail(index)">Kaldır</button></span></label><button type="button" class="mt-2 text-xs font-semibold text-brand-700 dark:text-brand-300" @click="addAdditionalEmail">+ Ek e-posta</button></div>
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">Adres<textarea v-model="form.address" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea></label>
                 </div>
                 <p v-if="form.firm_id" class="mt-3 text-xs text-slate-500 dark:text-slate-400">Unvan düzeltmesi varsayılan olarak yalnızca bu teklif kaydında kalır.</p>

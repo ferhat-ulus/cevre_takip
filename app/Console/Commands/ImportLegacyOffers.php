@@ -132,7 +132,7 @@ class ImportLegacyOffers extends Command
                     'row' => $row,
                     'reference' => $reference,
                     'customer_name' => Str::limit($company, 255, ''),
-                    'customer_type' => $this->isExistingCustomer($sourceRaw) ? 'existing' : 'prospect',
+                    'customer_type' => ($this->isExistingCustomer($sourceRaw) || $this->isRenewal($outcomeRaw.' '.$stageRaw.' '.$sourceRaw)) ? 'existing' : 'prospect',
                     'firm_id' => null,
                     'tags' => [$tag],
                     'source_type' => $sourceType,
@@ -338,13 +338,19 @@ class ImportLegacyOffers extends Command
     {
         $outcome = $this->normalizeHeader($outcome);
         $stage = $this->normalizeHeader($stage);
+        if (str_contains($outcome, 'sozlesme yenileme') || str_contains($stage, 'sozlesme yenileme')) return 'olumlu';
         if (str_contains($outcome, 'olumlu')) return 'olumlu';
         if (str_contains($outcome, 'olumsuz')) return 'olumsuz';
         if (str_contains($outcome, 'iptal') || str_contains($outcome, 'ilgisiz')) return 'iptal';
         if (str_contains($outcome, 'degerlendirme') || str_contains($stage, 'degerlendirme') || str_contains($stage, 'gonderildi')) return 'bekleniyor';
 
-        // Renewal, empty and nonstandard legacy states are retained as pending per the agreed import mapping.
+        // Empty and nonstandard legacy states are retained as pending per the agreed import mapping.
         return 'bekleniyor';
+    }
+
+    private function isRenewal(string $raw): bool
+    {
+        return str_contains($this->normalizeHeader($raw), 'sozlesme yenileme');
     }
 
     private function source(string $raw): array

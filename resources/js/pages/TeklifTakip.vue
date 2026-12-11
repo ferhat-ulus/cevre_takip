@@ -10,6 +10,12 @@ const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const deletionForm = useForm({ reason: '' });
 const deletionTarget = ref(null);
 const noteTarget = ref(null);
+const noteDraft = ref('');
+const noteMode = ref('add');
+const noteSaving = ref(false);
+const contactTarget = ref(null);
+const contactMode = ref('phone');
+const contactLinksEnabled = ref(false);
 const reviewingDeletionId = ref(null);
 const dateTimeFormat = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
 const formatDateTime = value => value ? dateTimeFormat.format(new Date(value)) : '—';
@@ -20,7 +26,43 @@ function openDeletionRequest(offer) {
 }
 function openNote(offer) {
     noteTarget.value = offer;
+    noteDraft.value = '';
+    noteMode.value = 'add';
 }
+function editOfferNote() {
+    if (!noteTarget.value) return;
+    noteMode.value = 'edit';
+    noteDraft.value = noteTarget.value.note || '';
+}
+function saveOfferNote() {
+    if (!noteTarget.value || !noteDraft.value.trim()) return;
+    noteSaving.value = true;
+    const offer = noteTarget.value;
+    router[noteMode.value === 'edit' ? 'put' : 'post'](`/api/teklifler/${offer.id}/not`, { note: noteDraft.value.trim() }, {
+        preserveScroll: true,
+        onSuccess: () => { noteTarget.value = null; noteDraft.value = ''; },
+        onFinish: () => { noteSaving.value = false; },
+    });
+}
+function contactValues(offer, type) {
+    const primary = type === 'phone' ? offer.contact_phone : offer.contact_email;
+    const additional = type === 'phone' ? offer.additional_phones : offer.additional_emails;
+    return [primary, ...(additional || [])].map(value => String(value || '').trim()).filter(Boolean);
+}
+function openContact(offer, type) {
+    const values = contactValues(offer, type);
+    if (!values.length) return;
+    contactMode.value = type;
+    const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    contactLinksEnabled.value = isMobile;
+    if (isMobile && values.length === 1) {
+        window.location.href = type === 'phone' ? phoneHref(values[0]) : emailHref(values[0]);
+        return;
+    }
+    contactTarget.value = offer;
+}
+const openPhone = offer => openContact(offer, 'phone');
+const openEmail = offer => openContact(offer, 'email');
 function sendDeletionRequest() {
     if (!deletionTarget.value || !deletionForm.reason.trim()) return;
     deletionForm.transform(data => ({ ...data, reason: data.reason.trim() }))
@@ -50,7 +92,7 @@ const formatDay = value => value ? dateFormat.format(new Date(`${String(value).s
 const formatMoney = value => moneyFormat.format(Number(value || 0));
 const phoneHref = value => `tel:${String(value || '').replace(/[^\d+]/g, '')}`;
 const emailHref = value => `mailto:${String(value || '').trim()}`;
-const statusLabel = value => ({ olumlu: 'Olumlu', olumsuz: 'Olumsuz', bekleniyor: 'Bekleniyor', iptal: 'İptal' }[value] || value);
+const statusLabel = value => ({ olumlu: 'Olumlu', olumsuz: 'Olumsuz', bekleniyor: 'Değerlendiriliyor', iptal: 'İptal' }[value] || value);
 const sourceLabel = offer => `${props.sourceOptions.find(item => item.value === offer.source_type)?.label || '—'}${offer.source_detail ? ` · ${offer.source_detail}` : ''}`;
 const statusClass = value => ({ olumlu: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300', olumsuz: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300', bekleniyor: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300', iptal: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }[value] || 'bg-slate-100 text-slate-700');
 const followUpLabel = offer => offer.follow_up_state === 'overdue' ? 'Gecikti' : offer.follow_up_state === 'today' ? 'Bugün takip' : 'Takip';
@@ -206,8 +248,8 @@ const resetFilters = () => {
                     <button type="button" class="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200" :aria-expanded="expandedMobileOffers.has(offer.id)" @click="toggleMobileOfferDetails(offer.id)">{{ expandedMobileOffers.has(offer.id) ? 'Detayları gizle' : 'Teklif detayları' }}</button>
                     <div v-if="expandedMobileOffers.has(offer.id)" class="mt-3 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
                         <div class="grid grid-cols-2 gap-3 text-xs"><div><p class="text-slate-500">Ulaşım kaynağı</p><p class="mt-0.5 break-words font-medium text-slate-800 dark:text-slate-200">{{ sourceLabel(offer) }}</p></div><div><p class="text-slate-500">Teklif sorumlusu</p><p class="mt-0.5 break-words font-medium text-slate-800 dark:text-slate-200">{{ offer.preparer || '—' }}</p></div><div><p class="text-slate-500">İlk temas</p><p class="mt-0.5 font-medium text-slate-800 dark:text-slate-200">{{ formatDay(offer.inquiry_date) }}</p></div><div><p class="text-slate-500">Fiyat (KDV hariç)</p><template v-if="offer.net_amount !== null"><p v-if="revealed.has(offer.id)" class="mt-0.5 font-bold text-slate-900 dark:text-white">{{ formatMoney(offer.net_amount) }}</p><p v-else class="mt-0.5 text-slate-500">••••••</p><button type="button" class="mt-1 font-semibold text-brand-700 underline dark:text-brand-300" @click="togglePrice(offer.id)">{{ revealed.has(offer.id) ? 'Gizle' : 'Fiyatı göster' }}</button></template><span v-else class="mt-0.5 block text-slate-500">—</span></div></div>
-                        <div v-if="offer.contact_phone || offer.contact_email" class="space-y-2 rounded-lg bg-white p-2 dark:bg-slate-800"><p class="text-[11px] font-semibold text-slate-500">İletişim<span v-if="offer.contact_name"> · {{ offer.contact_name }}</span></p><a v-if="offer.contact_phone" :href="phoneHref(offer.contact_phone)" class="flex min-w-0 items-center gap-2 rounded-md bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.8 19.8 0 0 1 11.19 18a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.08 3.18 2 2 0 0 1 4.07 1h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.79a2 2 0 0 1-.45 2.11L8.05 8.9a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.89.34 1.83.58 2.79.7A2 2 0 0 1 22 16.92Z"/></svg><span class="min-w-0 flex-1 break-all">{{ offer.contact_phone }}</span><span class="shrink-0 rounded bg-emerald-700 px-2 py-1 text-white">Ara</span></a><a v-if="offer.contact_email" :href="emailHref(offer.contact_email)" class="flex min-w-0 items-center gap-2 rounded-md bg-sky-50 px-2.5 py-2 text-xs font-semibold text-sky-800 dark:bg-sky-500/10 dark:text-sky-200"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg><span class="min-w-0 flex-1 break-all">{{ offer.contact_email }}</span><span class="shrink-0 rounded bg-sky-700 px-2 py-1 text-white">E-posta</span></a></div>
-                        <button v-if="offer.note" type="button" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200" @click="openNote(offer)">Notu aç</button>
+                        <div v-if="contactValues(offer, 'phone').length || contactValues(offer, 'email').length" class="space-y-2 rounded-lg bg-white p-2 dark:bg-slate-800"><p class="text-[11px] font-semibold text-slate-500">İletişim<span v-if="offer.contact_name"> · {{ offer.contact_name }}</span></p><a v-if="contactValues(offer, 'phone').length" :href="phoneHref(offer.contact_phone)" @click.prevent="openPhone(offer)" class="flex min-w-0 items-center gap-2 rounded-md bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.8 19.8 0 0 1 11.19 18a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.08 3.18 2 2 0 0 1 4.07 1h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.79a2 2 0 0 1-.45 2.11L8.05 8.9a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.89.34 1.83.58 2.79.7A2 2 0 0 1 22 16.92Z"/></svg><span class="min-w-0 flex-1 break-all">{{ offer.contact_phone || 'Ek numaraları aç' }}</span><span class="shrink-0 rounded bg-emerald-700 px-2 py-1 text-white">Numaralar</span></a><a v-if="contactValues(offer, 'email').length" :href="emailHref(offer.contact_email)" @click.prevent="openEmail(offer)" class="flex min-w-0 items-center gap-2 rounded-md bg-sky-50 px-2.5 py-2 text-xs font-semibold text-sky-800 dark:bg-sky-500/10 dark:text-sky-200"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg><span class="min-w-0 flex-1 break-all">{{ offer.contact_email || 'Ek adresleri aç' }}</span><span class="shrink-0 rounded bg-sky-700 px-2 py-1 text-white">Adresler</span></a></div>
+                        <button type="button" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:border-slate-600 dark:text-slate-200" @click="openNote(offer)">{{ offer.note ? 'Notlar' : 'Not ekle' }}</button>
                         <div class="flex gap-2"><Link :href="`/teklif-takip/${offer.id}/duzenle`" class="flex-1 rounded-lg bg-brand-600 px-3 py-2 text-center text-xs font-semibold text-white">Teklifi aç</Link><button v-if="!offer.deletion_pending" type="button" class="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-500/40 dark:text-rose-300" @click="openDeletionRequest(offer)">Silme talebi</button></div>
                     </div>
                 </article>
@@ -231,7 +273,7 @@ const resetFilters = () => {
                     </tr></thead>
                     <tbody v-if="visibleOffers.length" class="divide-y divide-slate-100 dark:divide-slate-700">
                         <tr v-for="offer in visibleOffers" :key="offer.id" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                            <td class="break-words px-2 py-2 align-top"><p class="font-semibold text-slate-900 dark:text-white">{{ offer.customer_name }}</p><p class="mt-0.5 text-[10px] text-slate-500">{{ offer.customer_type === 'prospect' ? 'Müşteri adayı' : 'Tesis' }}</p><div v-if="offer.contact_phone || offer.contact_email" class="mt-1 flex gap-1.5"><a v-if="offer.contact_phone" :href="phoneHref(offer.contact_phone)" :aria-label="`${offer.contact_name || offer.customer_name} telefonunu ara`" title="Ara" class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.8 19.8 0 0 1 11.19 18a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.08 3.18 2 2 0 0 1 4.07 1h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.79a2 2 0 0 1-.45 2.11L8.05 8.9a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.89.34 1.83.58 2.79.7A2 2 0 0 1 22 16.92Z"/></svg></a><a v-if="offer.contact_email" :href="emailHref(offer.contact_email)" :aria-label="`${offer.contact_name || offer.customer_name} adresine e-posta yaz`" title="E-posta yaz" class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-sky-100 text-sky-700 hover:bg-sky-200 dark:bg-sky-500/15 dark:text-sky-300"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></a></div><span v-if="offer.deletion_pending" class="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">Silme onayı bekliyor</span></td>
+                            <td class="break-words px-2 py-2 align-top"><p class="font-semibold text-slate-900 dark:text-white">{{ offer.customer_name }}</p><p class="mt-0.5 text-[10px] text-slate-500">{{ offer.customer_type === 'prospect' ? 'Müşteri adayı' : 'Tesis' }}</p><div v-if="contactValues(offer, 'phone').length || contactValues(offer, 'email').length" class="mt-1 flex gap-1.5"><a v-if="contactValues(offer, 'phone').length" :href="phoneHref(offer.contact_phone)" @click.prevent="openPhone(offer)" :aria-label="`${offer.contact_name || offer.customer_name} telefon numaralarını aç`" title="Telefon numaraları" class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.8 19.8 0 0 1 11.19 18a19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.08 3.18 2 2 0 0 1 4.07 1h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.79a2 2 0 0 1-.45 2.11L8.05 8.9a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.89.34 1.83.58 2.79.7A2 2 0 0 1 22 16.92Z"/></svg></a><a v-if="contactValues(offer, 'email').length" :href="emailHref(offer.contact_email)" @click.prevent="openEmail(offer)" :aria-label="`${offer.contact_name || offer.customer_name} e-posta adreslerini aç`" title="E-posta adresleri" class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-sky-100 text-sky-700 hover:bg-sky-200 dark:bg-sky-500/15 dark:text-sky-300"><svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg></a></div><span v-if="offer.deletion_pending" class="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">Silme onayı bekliyor</span></td>
                             <td class="break-words px-2 py-2 align-top"><div class="flex flex-wrap gap-1"><span v-for="tag in offer.tags" :key="tag" class="rounded-full bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{{ tag }}</span></div></td>
                             <td class="break-words px-2 py-2 align-top text-[11px] text-slate-600 dark:text-slate-300">{{ sourceLabel(offer) }}</td>
                             <td class="break-words px-2 py-2 align-top text-slate-600 dark:text-slate-300"><span>{{ formatDay(offer.sent_date) }}</span><span class="mt-0.5 block text-[10px] text-slate-400">İlk temas: {{ formatDay(offer.inquiry_date) }}</span></td>
@@ -239,7 +281,7 @@ const resetFilters = () => {
                             <td class="break-words px-2 py-2 align-top text-[11px] text-slate-600 dark:text-slate-300">{{ offer.preparer || '—' }}</td>
                             <td class="break-words px-2 py-2 align-top"><span :class="['inline-block rounded-full px-1.5 py-1 text-[10px] font-semibold', statusClass(offer.status)]">{{ statusLabel(offer.status) }}</span></td>
                             <td class="break-words px-2 py-2 align-top"><template v-if="offer.net_amount !== null"><span v-if="revealed.has(offer.id)" class="text-[10px]"><strong class="block">{{ formatMoney(offer.net_amount) }}</strong><span class="block text-slate-500">KDV {{ formatMoney(offer.vat_amount) }}</span><span class="block text-slate-500">Toplam {{ formatMoney(offer.gross_amount) }}</span></span><span v-else class="text-slate-400">••••••</span><button type="button" class="mt-1 text-[10px] font-semibold text-brand-700 underline dark:text-brand-300" :aria-label="revealed.has(offer.id) ? 'Fiyatı gizle' : 'Fiyatı göster'" @click="togglePrice(offer.id)">{{ revealed.has(offer.id) ? 'Gizle' : 'Göster' }}</button></template><span v-else class="text-slate-400">—</span></td>
-                            <td class="px-2 py-2 align-top text-[10px]"> <button v-if="offer.note" type="button" class="font-semibold text-brand-700 underline dark:text-brand-300" @click="openNote(offer)">Notu aç</button><span v-else class="text-slate-400">—</span></td>
+                            <td class="px-2 py-2 align-top text-[10px]"> <button type="button" class="font-semibold text-brand-700 underline dark:text-brand-300" @click="openNote(offer)">{{ offer.note ? 'Notlar' : 'Not ekle' }}</button></td>
                             <td class="px-2 py-2 text-right align-top"><div class="flex flex-wrap justify-end gap-x-2 gap-y-1"><Link :href="`/teklif-takip/${offer.id}/duzenle`" class="text-[10px] font-semibold text-brand-700 underline dark:text-brand-300">Aç</Link><button v-if="!offer.deletion_pending" type="button" title="Yönetici onayına silme talebi gönder" class="text-[10px] font-semibold text-rose-700 underline dark:text-rose-300" @click="openDeletionRequest(offer)">Sil</button><span v-else class="text-[10px] text-amber-700 dark:text-amber-300">Onay bekliyor</span></div></td>
                         </tr>
                     </tbody>
@@ -251,10 +293,15 @@ const resetFilters = () => {
         <div v-if="noteTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" @click.self="noteTarget = null">
             <section role="dialog" aria-modal="true" aria-labelledby="offer-note-view-title" class="w-full max-w-xl rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900" @keydown.esc="noteTarget = null">
                 <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h2 id="offer-note-view-title" class="text-lg font-bold text-slate-900 dark:text-white">Teklif notu</h2><p class="mt-1 truncate text-sm text-slate-500 dark:text-slate-400">{{ noteTarget.customer_name }}</p></div><button type="button" aria-label="Pencereyi kapat" class="rounded-lg px-2 py-1 text-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" @click="noteTarget = null">×</button></div>
-                <div class="mt-4 max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100">{{ noteTarget.note }}</div>
-                <div class="mt-4 flex justify-end"><button type="button" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white" @click="noteTarget = null">Kapat</button></div>
+                <div class="mt-4 flex gap-2"><button type="button" :class="['rounded-lg px-3 py-2 text-xs font-semibold', noteMode === 'add' ? 'bg-brand-600 text-white' : 'border dark:border-slate-700']" @click="noteMode = 'add'; noteDraft = ''">Not ekle</button><button v-if="noteTarget.note" type="button" :class="['rounded-lg px-3 py-2 text-xs font-semibold', noteMode === 'edit' ? 'bg-brand-600 text-white' : 'border dark:border-slate-700']" @click="editOfferNote">Mevcut notu düzenle</button></div>
+                <textarea v-model="noteDraft" rows="4" maxlength="5000" class="mt-3 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white" :placeholder="noteMode === 'add' ? 'Yeni notu yazın' : 'Notu düzenleyin'"></textarea>
+                <div class="mt-2 flex justify-end"><button type="button" :disabled="noteSaving || !noteDraft.trim()" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" @click="saveOfferNote">{{ noteSaving ? 'Kaydediliyor…' : noteMode === 'add' ? 'Notu ekle' : 'Değişikliği kaydet' }}</button></div>
+                <div v-if="noteTarget.note" class="mt-4 rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p class="text-xs font-bold text-slate-500">Mevcut not</p><p class="mt-1 max-h-36 overflow-y-auto whitespace-pre-wrap break-words text-sm text-slate-800 dark:text-slate-100">{{ noteTarget.note }}</p></div>
+                <div class="mt-4 max-h-[35vh] space-y-3 overflow-y-auto border-t border-slate-200 pt-3 dark:border-slate-700"><p class="text-xs font-bold text-slate-500">Not geçmişi</p><article v-for="item in noteTarget.note_history || []" :key="item.id" class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p class="text-[11px] font-semibold text-slate-500">{{ item.changed_by }} · {{ formatDateTime(item.created_at) }} · {{ item.action === 'added' ? 'Not eklendi' : 'Not düzenlendi' }}</p><p v-if="item.previous_note" class="mt-1 whitespace-pre-wrap break-words text-xs text-slate-500">Önceki içerik: {{ item.previous_note }}</p><p class="mt-1 whitespace-pre-wrap break-words text-sm text-slate-800 dark:text-slate-100">{{ item.note }}</p></article><p v-if="!(noteTarget.note_history || []).length" class="text-xs text-slate-500">Eski notların işlem geçmişi tutulmuyordu. Bu tarihten sonraki ekleme ve düzenlemeler kaydedilecek.</p></div>
             </section>
         </div>
+
+        <div v-if="contactTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" @click.self="contactTarget = null"><section role="dialog" aria-modal="true" class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900"><div class="flex justify-between"><div><h2 class="font-bold text-slate-900 dark:text-white">{{ contactMode === 'phone' ? 'Telefon numaraları' : 'E-posta adresleri' }}</h2><p class="mt-1 text-sm text-slate-500">{{ contactTarget.customer_name }}</p></div><button type="button" class="px-2 text-xl" @click="contactTarget = null">×</button></div><div class="mt-4 space-y-2"><template v-for="(value, index) in contactValues(contactTarget, contactMode)" :key="`${contactMode}-${index}`"><a v-if="contactLinksEnabled" :href="contactMode === 'phone' ? phoneHref(value) : emailHref(value)" class="block rounded-lg border p-3 text-sm font-semibold text-brand-700 dark:border-slate-700 dark:text-brand-300">{{ index === 0 ? 'Ana' : `Ek ${index}` }} · {{ value }}</a><p v-else class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">{{ index === 0 ? 'Ana' : `Ek ${index}` }} · {{ value }}</p></template></div></section></div>
 
         <div v-if="deletionTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" @click.self="deletionTarget = null">
             <section role="dialog" aria-modal="true" aria-labelledby="offer-delete-title" class="w-full max-w-lg rounded-xl bg-white p-5 shadow-2xl dark:bg-slate-900">

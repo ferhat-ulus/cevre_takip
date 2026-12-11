@@ -158,6 +158,8 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         Route::get('/teklif-takip/{offer}/duzenle', [OfferController::class, 'edit'])->whereNumber('offer')->name('offers.edit');
         Route::post('/api/teklifler', [OfferController::class, 'store'])->middleware('module.write:offers')->name('offers.store');
         Route::put('/api/teklifler/{offer}', [OfferController::class, 'update'])->whereNumber('offer')->middleware('module.write:offers')->name('offers.update');
+        Route::post('/api/teklifler/{offer}/not', [OfferController::class, 'addNote'])->whereNumber('offer')->middleware('module.write:offers')->name('offers.note.add');
+        Route::put('/api/teklifler/{offer}/not', [OfferController::class, 'editNote'])->whereNumber('offer')->middleware('module.write:offers')->name('offers.note.edit');
         Route::post('/api/teklifler/{offer}/silme-talebi', [OfferController::class, 'requestDeletion'])->whereNumber('offer')->name('offers.deletion-request');
         Route::post('/api/teklif-silme-talepleri/{id}/{decision}', [OfferController::class, 'decideDeletion'])->whereNumber('id')->middleware('admin')->name('offers.deletion-decision');
     });
