@@ -133,7 +133,7 @@ const toggleTheme = () => {
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <Link v-if="page.props.features?.accountingTopicApprovals" href="/moduller" class="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300">
+                    <Link v-if="page.props.features?.accountingTopicApprovals" href="/moduller/muhasebe" method="post" as="button" :data="{ section: 'cdhs', topic_approvals: true }" class="inline-flex min-h-9 items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300">
                         <span>{{ page.props.features.accountingTopicApprovals }} konu onayı</span>
                     </Link>
                     <Link href="/moduller" aria-label="Modül seçimine dön" class="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-brand-500 dark:hover:bg-brand-500/10 dark:hover:text-brand-300">

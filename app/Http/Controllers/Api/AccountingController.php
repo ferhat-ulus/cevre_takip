@@ -341,6 +341,7 @@ class AccountingController extends Controller
         return Inertia::render('Muhasebe', [
             'period' => $period,
             'section' => $section,
+            'showTopicApprovals' => $request->boolean('topic_approvals'),
             'sectionLabel' => $section === 'overview' ? 'Genel Bakış' : ($section === 'companies' ? 'Cari Firmalar' : self::SERVICE_SECTIONS[$section]),
             'sections' => collect(['overview' => 'Genel Bakış', 'companies' => 'Cari Firmalar'] + self::SERVICE_SECTIONS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
             'overview' => [

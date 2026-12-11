@@ -9,6 +9,7 @@ const props = defineProps({
     period: { type: String, required: true },
     section: { type: String, default: 'cdhs' },
     sectionLabel: { type: String, default: 'ÇDHS' },
+    showTopicApprovals: { type: Boolean, default: false },
     overview: { type: Object, default: () => ({ mode: 'month', year: '', from: '', to: '', totals: {}, by_service: [] }) },
     sections: { type: Array, default: () => [] },
     firms: { type: Array, default: () => [] },
@@ -546,7 +547,7 @@ const decide = (request, decision) => {
         </section>
 
         <section v-if="section === 'cdhs' && (incomingTopicRequests.length || outgoingTopicRequests.length || recentTopicRequests.length)" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
-            <details>
+            <details :open="showTopicApprovals">
                 <summary class="cursor-pointer text-sm font-bold text-slate-200">Belge konusu değişiklikleri <span class="ml-1 text-xs font-normal text-slate-400">· {{ incomingTopicRequests.length + outgoingTopicRequests.length }} bekleyen</span></summary>
                 <p class="mt-2 text-xs text-slate-400">Konu değişiklikleri diğer modülün onayıyla uygulanır.</p>
                 <div v-if="incomingTopicRequests.length" class="mt-4 space-y-3">

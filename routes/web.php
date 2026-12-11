@@ -114,8 +114,15 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
     Route::post('/moduller/muhasebe', function (Request $request) {
         abort_unless(AppModule::where('key', 'accounting')->where('is_active', true)->exists(), 404);
+        $selection = $request->validate([
+            'section' => ['nullable', \Illuminate\Validation\Rule::in(['overview', 'companies', 'cdhs', 'ced_ptd', 'cys_csed_pir', 'kzcdhs', 'waste_transport', 'd_class_treatment', 'tmgd', 'project'])],
+            'topic_approvals' => ['nullable', 'boolean'],
+        ]);
         $request->session()->put('active_module', 'accounting');
-        return redirect()->route('accounting.index');
+        return redirect()->route('accounting.index', array_filter([
+            'section' => $selection['section'] ?? 'overview',
+            'topic_approvals' => !empty($selection['topic_approvals']) ? 1 : null,
+        ], fn ($value) => $value !== null));
     })->middleware('module.access:accounting')->name('modules.select.accounting');
 
     Route::middleware([EnsureAccountingModuleSelected::class, 'module.access:accounting'])->group(function () {
