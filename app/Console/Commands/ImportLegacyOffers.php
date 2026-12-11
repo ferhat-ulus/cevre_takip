@@ -338,7 +338,7 @@ class ImportLegacyOffers extends Command
     {
         $outcome = $this->normalizeHeader($outcome);
         $stage = $this->normalizeHeader($stage);
-        if (str_contains($outcome, 'sozlesme yenileme') || str_contains($stage, 'sozlesme yenileme')) return 'olumlu';
+        if (str_contains($outcome, 'sozlesme yenileme') || str_contains($stage, 'sozlesme yenileme')) return 'sozlesme_yenileme';
         if (str_contains($outcome, 'olumlu')) return 'olumlu';
         if (str_contains($outcome, 'olumsuz')) return 'olumsuz';
         if (str_contains($outcome, 'iptal') || str_contains($outcome, 'ilgisiz')) return 'iptal';

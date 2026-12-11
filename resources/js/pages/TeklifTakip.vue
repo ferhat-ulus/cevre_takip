@@ -92,9 +92,9 @@ const formatDay = value => value ? dateFormat.format(new Date(`${String(value).s
 const formatMoney = value => moneyFormat.format(Number(value || 0));
 const phoneHref = value => `tel:${String(value || '').replace(/[^\d+]/g, '')}`;
 const emailHref = value => `mailto:${String(value || '').trim()}`;
-const statusLabel = value => ({ olumlu: 'Olumlu', olumsuz: 'Olumsuz', bekleniyor: 'Değerlendiriliyor', iptal: 'İptal' }[value] || value);
+const statusLabel = value => ({ olumlu: 'Olumlu', sozlesme_yenileme: 'Sözleşme yenileme', olumsuz: 'Olumsuz', bekleniyor: 'Değerlendiriliyor', iptal: 'İptal' }[value] || value);
 const sourceLabel = offer => `${props.sourceOptions.find(item => item.value === offer.source_type)?.label || '—'}${offer.source_detail ? ` · ${offer.source_detail}` : ''}`;
-const statusClass = value => ({ olumlu: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300', olumsuz: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300', bekleniyor: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300', iptal: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }[value] || 'bg-slate-100 text-slate-700');
+const statusClass = value => ({ olumlu: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300', sozlesme_yenileme: 'bg-teal-100 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300', olumsuz: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300', bekleniyor: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300', iptal: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200' }[value] || 'bg-slate-100 text-slate-700');
 const followUpLabel = offer => offer.follow_up_state === 'overdue' ? 'Gecikti' : offer.follow_up_state === 'today' ? 'Bugün takip' : 'Takip';
 const preparerOptions = computed(() => [...new Set(props.offers.map(offer => offer.preparer).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr-TR')));
 const filteredTagOptions = computed(() => {

@@ -121,7 +121,7 @@ const savedVatAmount = computed(() => props.offer?.net_amount === null || props.
 const savedGrossAmount = computed(() => savedVatAmount.value === null ? null : Math.round((Number(props.offer.net_amount) + savedVatAmount.value) * 100) / 100);
 const formatDay = value => value ? new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${String(value).slice(0, 10)}T12:00:00`)) : 'Teklif tarihi girilmedi';
 const positiveMissing = computed(() => {
-    if (form.status !== 'olumlu') return [];
+    if (!['olumlu', 'sozlesme_yenileme'].includes(form.status)) return [];
     const required = [
         ['customer_name', 'Unvan'], ['tax_office', 'Vergi dairesi'], ['tax_number', 'Vergi numarası'],
         ['contact_name', 'İletişim kişisi'], ['contact_phone', 'Telefon'], ['contact_email', 'E-posta'], ['address', 'Adres'],
@@ -279,7 +279,7 @@ const useCdhsMinimum = () => {
                 </div>
                 <p v-if="form.firm_id" class="mt-3 text-xs text-slate-500 dark:text-slate-400">Unvan düzeltmesi varsayılan olarak yalnızca bu teklif kaydında kalır.</p>
                 <label v-if="form.firm_id" class="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-200"><input v-model="form.sync_firm_name" type="checkbox" class="mt-0.5 rounded"><span>Unvan düzeltmesini bağlı tesis kaydına da uygula.</span></label>
-                <p v-if="form.firm_id && form.status === 'olumlu'" class="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">Olumlu olarak kaydedildiğinde tamamlanan cari, iletişim ve adres bilgileri bağlı tesis kaydına aktarılır. Unvan yalnızca yukarıdaki seçenek işaretliyse güncellenir.</p>
+                <p v-if="form.firm_id && ['olumlu', 'sozlesme_yenileme'].includes(form.status)" class="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">Olumlu veya sözleşme yenileme sonucu kaydedildiğinde tamamlanan cari, iletişim ve adres bilgileri bağlı tesis kaydına aktarılır. Unvan yalnızca yukarıdaki seçenek işaretliyse güncellenir.</p>
                 <p v-if="form.errors.customer_name" class="mt-2 text-xs text-rose-600">{{ form.errors.customer_name }}</p>
             </section>
 
@@ -341,7 +341,7 @@ const useCdhsMinimum = () => {
                 </div>
                 <p v-if="belowCdhsMinimum" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">Girilen tutar ÇDHS asgari tutarının altında. En az {{ formatMoney(cdhsMinimum.total) }} olmalıdır.</p>
                 <p v-if="form.errors.net_amount" class="mt-2 text-xs text-rose-600">{{ form.errors.net_amount }}</p>
-                <p v-if="positiveMissing.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">Olumlu sonuç için şu bilgileri tamamlayın: {{ positiveMissing.join(', ') }}.</p>
+                <p v-if="positiveMissing.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">Olumlu veya sözleşme yenileme sonucu için şu bilgileri tamamlayın: {{ positiveMissing.join(', ') }}.</p>
                 <p v-if="form.errors.status" class="mt-2 text-xs text-rose-600">{{ form.errors.status }}</p>
             </section>
 

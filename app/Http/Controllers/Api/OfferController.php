@@ -25,7 +25,7 @@ use Inertia\Inertia;
 class OfferController extends Controller
 {
     private const SOURCES = ['web', 'person', 'business', 'other'];
-    private const STATUSES = ['olumlu', 'olumsuz', 'bekleniyor', 'iptal'];
+    private const STATUSES = ['olumlu', 'sozlesme_yenileme', 'olumsuz', 'bekleniyor', 'iptal'];
 
     public function index(Request $request)
     {
@@ -122,13 +122,13 @@ class OfferController extends Controller
         $offer = DB::transaction(function () use ($values, $request) {
             $syncName = !empty($values['sync_firm_name']);
             unset($values['sync_firm_name']);
-            if ($values['status'] === 'olumlu' && empty($values['firm_id'])) {
+            if ($this->isPositiveOutcome($values['status']) && empty($values['firm_id'])) {
                 $firm = $this->createFirmFromOffer($values, $request->user());
                 $values['firm_id'] = $firm->id;
                 $values['customer_type'] = 'existing';
             } elseif (!empty($values['firm_id'])) {
                 if ($syncName) $this->syncFirmName($values['firm_id'], $values['customer_name'], $request->user()->name);
-                if ($values['status'] === 'olumlu') $this->syncFirmDetails($values['firm_id'], $values, $request->user()->name);
+                if ($this->isPositiveOutcome($values['status'])) $this->syncFirmDetails($values['firm_id'], $values, $request->user()->name);
             }
             $offer = Offer::create($values);
             if (trim((string) $offer->note) !== '') {
@@ -164,7 +164,7 @@ class OfferController extends Controller
             if ($locked->firm_id && !empty($values['sync_firm_name'])) {
                 $this->syncFirmName($locked->firm_id, $values['customer_name'], $request->user()->name);
             }
-            if ($values['status'] === 'olumlu') {
+            if ($this->isPositiveOutcome($values['status'])) {
                 if (!$locked->firm_id) {
                     $firm = $this->createFirmFromOffer($values, $request->user());
                     $values['firm_id'] = $firm->id;
@@ -304,7 +304,7 @@ class OfferController extends Controller
     private function validated(Request $request, ?Offer $offer = null): array
     {
         $isAdmin = $request->user()->role === 'admin';
-        if (in_array($request->input('status'), ['olumlu', 'olumsuz', 'iptal'], true)) {
+        if (in_array($request->input('status'), ['olumlu', 'sozlesme_yenileme', 'olumsuz', 'iptal'], true)) {
             $request->merge(['follow_up_date' => null]);
         }
         if ($request->filled('contact_phone')) {
@@ -395,7 +395,7 @@ class OfferController extends Controller
 
     private function requireCompleteCustomerForPositive(array $values): void
     {
-        if (($values['status'] ?? null) !== 'olumlu') return;
+        if (!$this->isPositiveOutcome($values['status'] ?? null)) return;
 
         $check = Validator::make($values, [
             'customer_name' => ['required', 'string', 'max:255'],
@@ -410,6 +410,11 @@ class OfferController extends Controller
             'contact_name' => 'iletişim kişisi', 'contact_phone' => 'telefon', 'contact_email' => 'e-posta', 'address' => 'adres',
         ]);
         if ($check->fails()) throw new ValidationException($check);
+    }
+
+    private function isPositiveOutcome(?string $status): bool
+    {
+        return in_array($status, ['olumlu', 'sozlesme_yenileme'], true);
     }
 
     private function createFirmFromOffer(array $values, User $user): Firm
@@ -578,8 +583,9 @@ class OfferController extends Controller
     private function statusOptions(): array
     {
         return [
-            ['value' => 'bekleniyor', 'label' => 'Değerlendiriliyor'], ['value' => 'olumlu', 'label' => 'Olumlu'],
-            ['value' => 'olumsuz', 'label' => 'Olumsuz'], ['value' => 'iptal', 'label' => 'İptal'],
+            ['value' => 'olumlu', 'label' => 'Olumlu'], ['value' => 'sozlesme_yenileme', 'label' => 'Sözleşme yenileme'],
+            ['value' => 'bekleniyor', 'label' => 'Değerlendiriliyor'], ['value' => 'olumsuz', 'label' => 'Olumsuz'],
+            ['value' => 'iptal', 'label' => 'İptal'],
         ];
     }
 }
