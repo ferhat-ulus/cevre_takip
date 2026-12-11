@@ -179,6 +179,10 @@ const filteredCdhsFirms = computed(() => {
     return props.cdhsFirms.filter((firm) => {
         if (cdhsListMode.value === 'regular' && !firm.regular_consulting) return false;
         if (cdhsListMode.value === 'unprocessed' && firm.regular_consulting) return false;
+        if (cdhsListMode.value === 'scope-ek1' && firm.cdhs_scope !== 'ek1') return false;
+        if (cdhsListMode.value === 'scope-ek2' && firm.cdhs_scope !== 'ek2') return false;
+        if (cdhsListMode.value === 'scope-other' && firm.cdhs_scope !== 'other') return false;
+        if (cdhsListMode.value === 'scope-unset' && firm.scope_configured) return false;
         if (cdhsListMode.value === 'selected' && String(firm.id) !== String(focusedCdhsFirmId.value)) return false;
         if (!query && !cdhsListMode.value) return false;
         return !query || firm.name.toLocaleLowerCase('tr-TR').includes(query);
@@ -190,6 +194,8 @@ const cdhsSearchSuggestions = computed(() => {
     return props.cdhsFirms.filter((firm) => firm.name.toLocaleLowerCase('tr-TR').includes(query)).slice(0, 8);
 });
 const cdhsSelectedCount = computed(() => props.cdhsFirms.filter((firm) => firm.regular_consulting).length);
+const cdhsScopeCount = (scope) => props.cdhsFirms.filter((firm) => firm.cdhs_scope === scope).length;
+const cdhsUnassignedScopeCount = computed(() => props.cdhsFirms.filter((firm) => !firm.scope_configured).length);
 const cdhsSelectedTotal = (key) => props.cdhsFirms.filter((firm) => firm.regular_consulting).reduce((sum, firm) => sum + Number(firm.pricing?.[key] || 0), 0);
 const selectCdhsFirm = (firm) => { focusedCdhsFirmId.value = firm.id; cdhsListMode.value = 'selected'; firmSearch.value = firm.name; };
 const openCdhsList = (mode) => { cdhsListMode.value = mode; focusedCdhsFirmId.value = ''; firmSearch.value = ''; };
@@ -364,7 +370,7 @@ const decide = (request, decision) => {
 
         <section v-if="section === 'cdhs'" class="space-y-4 rounded-2xl border border-slate-700 bg-[#1e293b] p-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
-                <div><h2 class="text-lg font-bold">ÇDHS fiyatlandırması</h2><p class="mt-1 text-sm text-slate-400">Ek kapsamı Çevre Takip tesis profilinden alınır. Fiyat ayrıntılarını tesis seçerek veya listeleri açarak görüntüleyin.</p></div>
+                <div><h2 class="text-lg font-bold">ÇDHS fiyatlandırması</h2><p class="mt-1 text-sm text-slate-400">Muhasebe ek kapsamını Excel eşleşmelerinden belirleyin veya gerektiğinde burada düzeltin. Fiyat ayrıntılarını tesis seçerek ya da listeleri açarak görüntüleyin.</p></div>
                 <div class="relative w-full sm:w-72">
                     <label class="text-xs text-slate-400">Tesis ara<input v-model="firmSearch" placeholder="Unvanın bir kısmını yazın" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white" @focus="cdhsListMode = ''"></label>
                     <div v-if="cdhsSearchSuggestions.length" class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 shadow-xl">
@@ -384,10 +390,14 @@ const decide = (request, decision) => {
             <div class="flex flex-wrap gap-2 border-b border-slate-700 pb-3">
                 <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'regular' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('regular')">Düzenli tesisler <span class="ml-1 opacity-75">{{ cdhsSelectedCount }}</span></button>
                 <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'unprocessed' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('unprocessed')">İşlenmemiş tesisler <span class="ml-1 opacity-75">{{ cdhsFirms.length - cdhsSelectedCount }}</span></button>
+                <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'scope-ek1' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('scope-ek1')">Ek-1 tesisler <span class="ml-1 opacity-75">{{ cdhsScopeCount('ek1') }}</span></button>
+                <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'scope-ek2' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('scope-ek2')">Ek-2 tesisler <span class="ml-1 opacity-75">{{ cdhsScopeCount('ek2') }}</span></button>
+                <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'scope-other' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('scope-other')">Kapsam dışı tesisler <span class="ml-1 opacity-75">{{ cdhsScopeCount('other') }}</span></button>
+                <button type="button" :class="['rounded-lg px-3 py-2 text-sm font-semibold', cdhsListMode === 'scope-unset' ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700']" @click="openCdhsList('scope-unset')">Kapsamı belirlenmeyenler <span class="ml-1 opacity-75">{{ cdhsUnassignedScopeCount }}</span></button>
                 <button v-if="cdhsListMode" type="button" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-400 hover:bg-slate-800" @click="cdhsListMode = ''; focusedCdhsFirmId = ''; firmSearch = ''">Listeyi kapat</button>
             </div>
             <div v-if="cdhsListMode" class="space-y-3">
-                <p class="text-xs text-slate-400">{{ cdhsListMode === 'regular' ? 'Düzenli ÇDHS hizmeti işaretlenmiş tesisler.' : cdhsListMode === 'unprocessed' ? 'Düzenli ÇDHS hizmeti henüz işaretlenmemiş tesisler.' : 'Seçilen tesisin fiyat ve vade bilgileri.' }}</p>
+                <p class="text-xs text-slate-400">{{ ({ regular: 'Düzenli ÇDHS hizmeti işaretlenmiş tesisler.', unprocessed: 'Düzenli ÇDHS hizmeti henüz işaretlenmemiş tesisler.', 'scope-ek1': 'Ek-1 olarak sınıflandırılan tesisler.', 'scope-ek2': 'Ek-2 olarak sınıflandırılan tesisler.', 'scope-other': 'Kapsam dışı olarak sınıflandırılan tesisler.', 'scope-unset': 'Excel’de kapsamı boş, belirsiz veya eşleştirmesi net olmayan tesisler. Bu kayıtları elle değerlendirebilirsiniz.', selected: 'Seçilen tesisin fiyat ve vade bilgileri.'})[cdhsListMode] || 'Tesisler' }}</p>
                 <article v-for="firm in filteredCdhsFirms" :key="firm.id" class="min-w-0 rounded-xl border border-slate-700 bg-slate-900/30 p-4">
                     <div class="flex flex-wrap items-start justify-between gap-3">
                         <div class="min-w-0 flex-1"><h3 class="break-words font-bold text-slate-100">{{ firm.name }}</h3><div class="mt-1 flex flex-wrap items-center gap-2 text-xs"><span :class="['rounded-full px-2 py-1 font-semibold', firm.scope_configured ? 'bg-indigo-500/10 text-indigo-200' : 'bg-amber-500/10 text-amber-200']">{{ firm.scope_label || 'Ek kapsam belirtilmemiş' }}</span><span class="text-slate-500">Muhasebe kaydı</span><details v-if="firm.regular_consulting && firm.pricing?.document_fee_lines?.length" class="font-normal"><summary class="cursor-pointer text-indigo-300">Belge bedeli dökümü</summary><p v-for="line in firm.pricing.document_fee_lines" :key="line.label" class="mt-1 text-[11px] text-slate-400">{{ line.label }} · {{ money(line.unit_net_fee) }} × %5 = {{ money(line.amount) }}</p></details></div></div>
