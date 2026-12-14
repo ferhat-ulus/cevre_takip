@@ -148,7 +148,6 @@ class OfferController extends Controller
 
         DB::transaction(function () use ($request, $offer, $values): void {
             $locked = Offer::query()->lockForUpdate()->findOrFail($offer->id);
-            $this->requireCompleteCustomerForPositive($values);
 
             $oldAmount = $locked->net_amount === null ? null : number_format((float) $locked->net_amount, 2, '.', '');
             $newAmount = ($values['net_amount'] ?? null) === null ? null : number_format((float) $values['net_amount'], 2, '.', '');
@@ -325,6 +324,7 @@ class OfferController extends Controller
             'customer_name' => ['required', 'string', 'max:255'],
             'tax_office' => ['nullable', 'string', 'max:150'],
             'tax_number' => ['nullable', 'string', 'max:32'],
+            'allow_missing_tax_info' => ['sometimes', 'boolean'],
             'contact_name' => ['nullable', 'string', 'max:180'],
             'contact_phone' => ['nullable', 'string', 'regex:/^(?:05\d{2}|0[2-4]\d{2}) \d{3} \d{2} \d{2}$/'],
             'contact_email' => ['nullable', 'email', 'max:255'],
@@ -392,6 +392,7 @@ class OfferController extends Controller
         }
 
         $this->requireCompleteCustomerForPositive($validated);
+        unset($validated['allow_missing_tax_info']);
 
         return $validated;
     }
@@ -400,15 +401,18 @@ class OfferController extends Controller
     {
         if (!$this->isPositiveOutcome($values['status'] ?? null)) return;
 
-        $check = Validator::make($values, [
+        $rules = [
             'customer_name' => ['required', 'string', 'max:255'],
-            'tax_office' => ['required', 'string', 'max:150'],
-            'tax_number' => ['required', 'string', 'max:32'],
             'contact_name' => ['required', 'string', 'max:180'],
             'contact_phone' => ['required', 'string', 'max:50'],
             'contact_email' => ['required', 'email', 'max:255'],
             'address' => ['required', 'string', 'max:2000'],
-        ], [], [
+        ];
+        if (empty($values['allow_missing_tax_info'])) {
+            $rules['tax_office'] = ['required', 'string', 'max:150'];
+            $rules['tax_number'] = ['required', 'string', 'max:32'];
+        }
+        $check = Validator::make($values, $rules, [], [
             'customer_name' => 'unvan', 'tax_office' => 'vergi dairesi', 'tax_number' => 'vergi numarası',
             'contact_name' => 'iletişim kişisi', 'contact_phone' => 'telefon', 'contact_email' => 'e-posta', 'address' => 'adres',
         ]);
@@ -443,7 +447,11 @@ class OfferController extends Controller
         $firm = Firm::query()->lockForUpdate()->findOrFail($firmId);
         $data = $firm->data ?? [];
         $data['contact'] = trim((string) ($values['contact_name'] ?? ''));
-        $data['profile'] = array_merge($data['profile'] ?? [], $this->firmProfile($values));
+        $profile = $this->firmProfile($values);
+        foreach (['taxOffice' => 'tax_office', 'taxNumber' => 'tax_number'] as $profileKey => $valueKey) {
+            if (blank($values[$valueKey] ?? null)) unset($profile[$profileKey]);
+        }
+        $data['profile'] = array_merge($data['profile'] ?? [], $profile);
         $data['updatedAt'] = now()->toDateTimeString();
         $data['updatedBy'] = $updatedBy;
         $firm->data = $data;

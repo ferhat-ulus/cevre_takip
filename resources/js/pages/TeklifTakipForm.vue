@@ -10,13 +10,15 @@ const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const isEditing = computed(() => Boolean(props.offer?.id));
 const updateConfirmation = ref(false);
 const noteModalOpen = ref(false);
+const taxBypassConfirmation = ref(false);
 const form = useForm(props.offer ? { ...props.offer } : {
     firm_id: null, customer_type: 'prospect', customer_name: '', tax_office: '', tax_number: '',
     contact_name: '', contact_phone: '', contact_email: '', additional_phones: [], additional_emails: [], address: '', tags: [],
     source_type: 'web', source_detail: '', inquiry_date: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })(),
     sent_date: '', follow_up_date: '', preparer_id: page.props.auth?.user?.id || null, status: 'bekleniyor', net_amount: '', note: '', sync_firm_name: false,
-    cdhs_pricing_snapshot: null, cdhs_permit_scope: 'other', cdhs_permit_topic_keys: [], cdhs_license_topic_keys: [],
+    cdhs_pricing_snapshot: null, cdhs_permit_scope: 'other', cdhs_permit_topic_keys: [], cdhs_license_topic_keys: [], allow_missing_tax_info: false,
 });
+form.allow_missing_tax_info ||= false;
 form.additional_phones ||= [];
 form.additional_emails ||= [];
 function formatTurkishPhone(value) {
@@ -123,10 +125,16 @@ const formatDay = value => value ? new Intl.DateTimeFormat('tr-TR', { day: 'nume
 const positiveMissing = computed(() => {
     if (!['olumlu', 'sozlesme_yenileme'].includes(form.status)) return [];
     const required = [
-        ['customer_name', 'Unvan'], ['tax_office', 'Vergi dairesi'], ['tax_number', 'Vergi numarası'],
-        ['contact_name', 'İletişim kişisi'], ['contact_phone', 'Telefon'], ['contact_email', 'E-posta'], ['address', 'Adres'],
+        ['customer_name', 'Unvan'], ['contact_name', 'İletişim kişisi'], ['contact_phone', 'Telefon'],
+        ['contact_email', 'E-posta'], ['address', 'Adres'],
     ];
     return required.filter(([key]) => !String(form[key] ?? '').trim()).map(([, label]) => label);
+});
+const missingTaxInfo = computed(() => ['olumlu', 'sozlesme_yenileme'].includes(form.status)
+    ? [['tax_office', 'Vergi dairesi'], ['tax_number', 'Vergi numarası']].filter(([key]) => !String(form[key] ?? '').trim()).map(([, label]) => label)
+    : []);
+watch(() => form.status, status => {
+    if (!['olumlu', 'sozlesme_yenileme'].includes(status)) form.allow_missing_tax_info = false;
 });
 const revisionFieldLabels = {
     firm_id: 'Mevcut tesis bağlantısı', customer_type: 'Müşteri türü', customer_name: 'Ticari unvan',
@@ -213,9 +221,18 @@ const setSentToday = () => {
     form.follow_up_date = addBusinessDays(form.sent_date, followUpBusinessDays.value);
 };
 const saveOffer = () => {
+    if (missingTaxInfo.value.length && !form.allow_missing_tax_info) {
+        taxBypassConfirmation.value = true;
+        return;
+    }
     if (form.sent_date && !form.follow_up_date) form.follow_up_date = addBusinessDays(form.sent_date, followUpBusinessDays.value);
     if (isEditing.value) form.put(`/api/teklifler/${props.offer.id}`);
     else form.post('/api/teklifler');
+};
+const confirmTaxBypass = () => {
+    form.allow_missing_tax_info = true;
+    taxBypassConfirmation.value = false;
+    saveOffer();
 };
 const submit = () => {
     if (isEditing.value) {
@@ -342,6 +359,7 @@ const useCdhsMinimum = () => {
                 <p v-if="belowCdhsMinimum" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">Girilen tutar ÇDHS asgari tutarının altında. En az {{ formatMoney(cdhsMinimum.total) }} olmalıdır.</p>
                 <p v-if="form.errors.net_amount" class="mt-2 text-xs text-rose-600">{{ form.errors.net_amount }}</p>
                 <p v-if="positiveMissing.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">Olumlu veya sözleşme yenileme sonucu için şu bilgileri tamamlayın: {{ positiveMissing.join(', ') }}.</p>
+                <p v-else-if="missingTaxInfo.length" class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">Vergi bilgileri eksik ({{ missingTaxInfo.join(', ') }}). Kaydederken uyarıyı onaylayıp bu bilgileri daha sonra tamamlayabilirsiniz.</p>
                 <p v-if="form.errors.status" class="mt-2 text-xs text-rose-600">{{ form.errors.status }}</p>
             </section>
 
@@ -390,6 +408,17 @@ const useCdhsMinimum = () => {
                 <div class="flex items-start justify-between gap-3"><div><h2 id="offer-note-title" class="text-lg font-bold text-slate-900 dark:text-white">Teklif notu</h2><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Not, teklif kaydedildiğinde saklanır.</p></div><button type="button" aria-label="Pencereyi kapat" class="rounded-lg px-2 py-1 text-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" @click="noteModalOpen = false">×</button></div>
                 <textarea v-model="form.note" maxlength="5000" rows="8" autofocus placeholder="Teklifle ilgili hatırlatmalar veya görüşme notu" class="mt-4 w-full resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white"></textarea>
                 <div class="mt-2 flex items-center justify-between gap-3"><span class="text-xs text-slate-500">{{ (form.note || '').length }}/5000</span><button type="button" class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white" @click="noteModalOpen = false">Tamam</button></div>
+            </section>
+        </div>
+
+        <div v-if="taxBypassConfirmation" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4" @click.self="taxBypassConfirmation = false">
+            <section role="dialog" aria-modal="true" aria-labelledby="offer-tax-bypass-title" class="w-full max-w-lg rounded-xl border border-amber-300 bg-white p-5 shadow-2xl dark:border-amber-500/40 dark:bg-slate-900">
+                <h2 id="offer-tax-bypass-title" class="text-lg font-bold text-slate-900 dark:text-white">Vergi bilgileri eksik</h2>
+                <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">{{ missingTaxInfo.join(' ve ') }} girilmemiş. Olumlu sonucu bu bilgiler olmadan kaydedebilirsiniz; cari bilgileri daha sonra tamamlayın.</p>
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-600" @click="taxBypassConfirmation = false">Geri dön</button>
+                    <button type="button" :disabled="form.processing" class="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50" @click="confirmTaxBypass">Vergi bilgileri olmadan kaydet</button>
+                </div>
             </section>
         </div>
     </div>
