@@ -178,6 +178,10 @@ class TmgdController extends Controller
         })->values();
 
         $visits = $facility->visits()->with('advisor:id,name')->orderByDesc('visited_at')->get()->map(fn (TmgdVisit $visit) => $this->serializeVisit($visit, $today));
+        $visibleFacilityIds = (clone $this->visibleFacilities($request->user(), $this->isCoordinator($request->user())))->select('id');
+        $confirmingContacts = TmgdVisit::query()->whereIn('facility_id', $visibleFacilityIds)
+            ->whereNotNull('confirming_contact')->where('confirming_contact', '!=', '')
+            ->distinct()->orderBy('confirming_contact')->pluck('confirming_contact')->values();
         $trainings = $facility->trainings()->with('creator:id,name')->orderByDesc('trained_at')->orderByDesc('id')->get()
             ->map(fn (TmgdTrainingRecord $training) => $this->serializeTraining($training, $today));
         $trainingHistory = TmgdTrainingRecordHistory::query()->where('facility_id', $facility->id)
@@ -193,7 +197,7 @@ class TmgdController extends Controller
                 'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
                 'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
             'obligations' => $obligations, 'trainings' => $trainings, 'trainingHistory' => $trainingHistory,
-            'visits' => $visits, 'isCoordinator' => $this->isCoordinator($request->user()),
+            'visits' => $visits, 'confirmingContacts' => $confirmingContacts, 'isCoordinator' => $this->isCoordinator($request->user()),
             'selectedYear' => $year, 'years' => $years,
             'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
                 ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))

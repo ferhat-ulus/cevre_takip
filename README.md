@@ -50,6 +50,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - TMFB geçerlilik tarihi, iki yıllık eğitim yenileme periyodu ve 30 Nisan son tarihli yıllık faaliyet raporu izlenir. Faaliyet raporunun e-Devlet bildirim ve onay tarihleri ayrı kaydedilir. Yıllık rapor dönemleri, tesisin çalışmaya başlama yılı ile içinde bulunulan yıl arasından seçilir. Tarihe 60 gün ve 30 gün kala uyarı durumu gösterilir.
 - Tehlikeli Madde Tespit Raporu, taşımacılık zinciri yükümlülükleri, Güvenlik Planı, İşletme Denetim Genelgesi evrakları ve e-Devlet raporları “Uygun / Uygun değil” olarak işaretlenebilir. Her konu için not tutulur.
 - Gerçekleşen ziyaret, gerçekleşme tarihinden sonra kaydedilir. İşletme yetkilisi onayı için 15 günlük süre izlenir; onay, onay veren yetkili adı ve gerekiyorsa açıklamayla kaydedilir. E-posta gönderilmez.
+- Ziyaret onaylayan kişi adı yazılırken, erişilebilir TMGD tesislerindeki önceki onay kayıtlarından en az üç karakter sonrası eşleşen isim önerileri gösterilir.
 - Koordinatör, seçilen TMGD tesislerini gerekçe yazarak başka bir danışmana devredebilir; devir işlem geçmişine kaydedilir. Sistem yöneticisi TMGD koordinatörüyle aynı yönetim yetkilerine sahiptir.
 - TMGD PDF raporunda her tesis kendi sayfasında yer alır; yükümlülükler, notlar ve son ziyaretler gösterilir.
 
