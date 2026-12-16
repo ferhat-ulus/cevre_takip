@@ -22,6 +22,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 
 - Atık üreticisi ve atık işleme tesisi kayıtları.
 - Atık taşıma kayıtları ve taşıma geçmişi.
+- Yöneticiler taşıma listesindeki MOTAT satırlarının plakasını satır içinden değiştirebilir; her değişiklik kullanıcı ve tarih bilgisiyle kayıt geçmişine yazılır.
 - Taşıma listesinde haftalık (Pazartesi–Pazar), aylık ve tüm kayıtlar filtreleri.
 - Haftalık yapılacak taşımalarda kayıtları güne göre daraltılabilir biçimde görüntüleme; her gün için farklı tesis sayısı ve atık çeşitliliğini özetleme.
 - Araç istatistiklerini aylık ve yıllık inceleme; her iki görünümde de hedefleri takip etme.

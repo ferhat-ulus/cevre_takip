@@ -822,4 +822,30 @@ class WasteTransportController extends Controller
         });
         return redirect()->route('waste.records');
     }
+
+    public function updatePlate(Request $request, int $id)
+    {
+        abort_unless($request->user()->role === 'admin', 403);
+        $input = $request->validate(['plate' => ['nullable', 'in:34PFH301,34PTR373']]);
+
+        DB::transaction(function () use ($request, $id, $input) {
+            $query = DB::table('waste_imports')->where('id', $id);
+            $record = (clone $query)->lockForUpdate()->first();
+            abort_unless($record, 404);
+            abort_if($record->transport_status === 'cancelled', 409, 'Gerçekleşmeyen taşımanın plakası değiştirilemez.');
+
+            $plate = $input['plate'] ?? null;
+            if (($record->plate ?? null) === $plate) return;
+
+            $query->update(['plate' => $plate]);
+            DB::table('waste_record_history')->insert([
+                'record_id' => $id,
+                'actor' => $request->user()->name,
+                'changes' => json_encode(['plate' => ['before' => $record->plate, 'after' => $plate]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'created_at' => now('Europe/Istanbul')->format('Y-m-d H:i:s'),
+            ]);
+        });
+
+        return back();
+    }
 }

@@ -225,6 +225,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         Route::get('/atik-takip/kayitlar', [\App\Http\Controllers\Api\WasteTransportController::class, 'index'])->name('waste.records');
         Route::get('/atik-takip/kayitlar/excel', [\App\Http\Controllers\Api\WasteTransportController::class, 'exportExcel'])->name('waste.records.excel');
         Route::patch('/atik-takip/kayitlar/{id}/adr', [\App\Http\Controllers\Api\WasteTransportController::class, 'classifyAdr'])->whereNumber('id');
+        Route::patch('/atik-takip/kayitlar/{id}/plaka', [\App\Http\Controllers\Api\WasteTransportController::class, 'updatePlate'])->whereNumber('id')->middleware('admin');
         Route::patch('/atik-takip/adr-yetki', [\App\Http\Controllers\Api\WasteTransportController::class, 'updateAdrAccess'])->middleware('admin');
         Route::post('/atik-takip/kayitlar', [\App\Http\Controllers\Api\WasteTransportController::class, 'save'])->middleware('module.write:waste');
         Route::put('/atik-takip/kayitlar/{id}', [\App\Http\Controllers\Api\WasteTransportController::class, 'save'])->whereNumber('id')->middleware('module.write:waste');

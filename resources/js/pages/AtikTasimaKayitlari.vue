@@ -137,6 +137,22 @@ const excelUrl = computed(() => '/atik-takip/kayitlar/excel?' + new URLSearchPar
 const dateKey = value => String(value ?? '').slice(0, 10);
 const dateLabel = value => dateKey(value).split('-').reverse().join('.');
 const form = useForm(Object.fromEntries(Object.keys(fields).map(key => [key, ''])));
+const plateSavingId = ref(null);
+const plateFeedback = ref('');
+const plateError = ref('');
+function savePlate(record, event) {
+    const plate = event.target.value;
+    if (normalizePlate(record.plate) === plate) return;
+    plateSavingId.value = record.id;
+    plateFeedback.value = '';
+    plateError.value = '';
+    router.patch(`/atik-takip/kayitlar/${record.id}/plaka`, { plate: plate || null }, {
+        preserveScroll: true,
+        onSuccess: () => { plateFeedback.value = 'Plaka bilgisi güncellendi.'; },
+        onError: errors => { plateError.value = errors.plate || 'Plaka güncellenemedi. Listeyi yenileyip tekrar deneyin.'; },
+        onFinish: () => { plateSavingId.value = null; },
+    });
+}
 const facilityRecord = ref({});
 const addressField = type => type === 'producer' ? 'address' : 'processor_address';
 const selectedFacilityInfo = type => {
@@ -789,6 +805,8 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
             <a v-if="!invalidExportDates" :href="excelUrl" class="rounded-lg border border-emerald-700 px-3 py-2 font-semibold text-emerald-800 dark:text-emerald-300"
                 title="Seçilen tarih aralığındaki tüm kayıtları aylık sayfalara aktar">Aylık Excel indir</a>
         </div>
+        <p v-if="plateFeedback" role="status" class="text-xs text-emerald-700 dark:text-emerald-300">{{ plateFeedback }}</p>
+        <p v-if="plateError" role="alert" class="text-xs text-rose-700 dark:text-rose-300">{{ plateError }}</p>
         <section v-if="tab === 'adr'" class="space-y-2">
             <p>Geçmişte tek ve tutarlı bir UN eşleşmesi varsa sistem ADR alanlarını doldurur. Birden fazla eşleşme veya eksik bilgi varsa seçimi yetkili kullanıcı yapar. Bakanlık girişinden önce sınıflandırmayı doğrulayın.</p>
             <details v-if="admin" class="rounded border border-slate-500/40 p-3">
@@ -832,6 +850,12 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                                 :class="inputStyle" aria-label="UN numarası">
                                 <option value="">UN seçin</option>
                                 <option v-for="number in defaultUnNumbers" :key="number" :value="number">{{ number }} · {{ adrCatalog[number].adr_name }}</option>
+                            </select>
+                            <select v-if="tab === 'motat' && admin && key === 'plate' && record.transport_status !== 'cancelled'"
+                                :value="normalizePlate(record.plate)" :disabled="plateSavingId === record.id" :class="inputStyle"
+                                :aria-label="`${record.producer_name} plaka bilgisi`" @change="savePlate(record, $event)">
+                                <option value="">Plaka seçin</option>
+                                <option v-for="plate in vehiclePlates" :key="plate" :value="plate">{{ plate }}</option>
                             </select>
                             <span v-else>{{ (key === 'waste_date' ? dateLabel(record[key]) : tab === 'adr' && adrRow === record.id && ['adr_name', 'adr_class'].includes(key) ? (adrCatalog[adrForm.un_number]?.[key] || (adrForm.manual_entry ? adrForm['manual_' + key] : '')) : displayRecordValue(record, key)) || '—' }}</span>
                             <span v-if="tab === 'adr' && key === 'un_number' && adrRow === record.id && adrForm.un_number && !defaultUnNumbers.includes(adrForm.un_number)" class="block text-xs">Farklı UN seçildi · {{ adrForm.un_number }}</span>
