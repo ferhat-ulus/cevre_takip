@@ -839,11 +839,11 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
             </details>
         </section>
         <div class="overflow-x-auto rounded-lg border border-slate-500/40">
-            <table class="w-full text-left text-[11px] md:min-w-[1180px] max-md:block max-md:text-xs">
-                <thead class="bg-slate-100 text-[11px] dark:bg-slate-800 max-md:sr-only"><tr><th v-for="(label, key) in columns" :key="key" class="px-2.5 py-2.5" :style="key === 'plate' ? { width: '130px', minWidth: '130px' } : undefined">{{ label }}</th><th class="px-2.5 py-2.5">İşlemler</th></tr></thead>
+            <table class="w-full text-left text-[10px] max-md:block max-md:text-xs" :class="tab === 'motat' ? 'table-fixed' : 'table-auto'">
+                <thead class="bg-slate-100 text-[10px] dark:bg-slate-800 max-md:sr-only"><tr><th v-for="(label, key) in columns" :key="key" class="px-1.5 py-2" :style="tab === 'motat' ? { width: ({ waste_date: '8%', waste_code: '7%', waste_name: '14%', tkn: '10%', tdn: '10%', plate: '9%', producer_name: '17%', processor_name: '17%' }[key] || '8%') } : undefined">{{ label }}</th><th class="w-[8%] px-1 py-2">İşlemler</th></tr></thead>
                 <tbody class="max-md:block">
                     <tr v-for="record in visibleRecords" :key="record.id" class="border-t border-slate-500/30 max-md:block max-md:p-3">
-                        <td v-for="(label, key) in columns" :key="key" class="px-2.5 py-2.5 max-md:block max-md:px-0 max-md:py-1 max-md:break-words" :style="key === 'plate' ? { width: '130px', minWidth: '130px' } : undefined">
+                        <td v-for="(label, key) in columns" :key="key" class="break-words px-1.5 py-2 max-md:block max-md:px-0 max-md:py-1" :class="['tkn', 'tdn'].includes(key) ? 'break-all' : ''" :style="tab === 'motat' ? { width: ({ waste_date: '8%', waste_code: '7%', waste_name: '14%', tkn: '10%', tdn: '10%', plate: '9%', producer_name: '17%', processor_name: '17%' }[key] || '8%') } : undefined">
                             <span class="mr-2 font-semibold md:hidden">{{ label }}</span>
                             <select v-if="tab === 'adr' && adrRow === record.id && key === 'un_number'"
                                 :value="defaultUnNumbers.includes(adrForm.un_number) ? adrForm.un_number : ''"
@@ -854,7 +854,7 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                             </select>
                             <select v-if="tab === 'motat' && admin && key === 'plate' && record.transport_status !== 'cancelled'"
                                 :value="normalizePlate(record.plate)" :disabled="plateSavingId === record.id"
-                                class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-white md:w-[120px] md:min-w-[120px]"
+                                class="w-full min-w-0 rounded-md border border-slate-300 bg-white px-1.5 py-1 text-[10px] font-semibold text-slate-800 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
                                 :aria-label="`${record.producer_name} plaka bilgisi`" @change="savePlate(record, $event)">
                                 <option value="">Plaka seçin</option>
                                 <option v-for="plate in vehiclePlates" :key="plate" :value="plate">{{ plate }}</option>
@@ -864,10 +864,11 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                             <span v-if="tab === 'adr' && key === 'un_number' && adrRow !== record.id && !record.un_number" class="text-xs text-amber-700 dark:text-amber-300"> Seçim bekliyor</span>
                             <span v-else-if="tab === 'adr' && key === 'un_number' && adrRow !== record.id" class="block text-xs">{{ !adrCatalog[record.un_number] && !record.adr_reference ? 'Katalog dışında · İnceleme gerekli' : record.adr_approved_at ? 'Onaylı' : 'Onay bekliyor' }}</span>
                         </td>
-                        <td class="flex flex-wrap items-center gap-1.5 px-2.5 py-2.5">
-                            <button type="button" :class="[rowActionBase, 'border-slate-400/60 text-slate-700 hover:bg-slate-100 dark:border-slate-500/60 dark:text-slate-200 dark:hover:bg-slate-700']" @click="detail = record">Detay</button>
-                            <button v-if="tab === 'motat' && editable(record)" type="button" :class="[rowActionBase, 'border-sky-500/50 text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40']" @click="open(record)">Düzenle</button>
-                            <button v-if="admin && tab === 'motat' && editable(record)" type="button" :class="[rowActionBase, 'border-rose-500/50 text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40']" @click="markNotOccurred(record)">Gerçekleşmedi</button>
+                        <td class="px-1 py-2">
+                          <div class="flex flex-wrap items-center gap-1">
+                            <button type="button" aria-label="Detay" title="Detay" :class="[rowActionBase, 'h-7 w-7 border-slate-400/60 p-0 text-slate-700 hover:bg-slate-100 dark:border-slate-500/60 dark:text-slate-200 dark:hover:bg-slate-700']" @click="detail = record"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg></button>
+                            <button v-if="tab === 'motat' && editable(record)" type="button" aria-label="Düzenle" title="Düzenle" :class="[rowActionBase, 'h-7 w-7 border-sky-500/50 p-0 text-sky-700 hover:bg-sky-50 dark:text-sky-300 dark:hover:bg-sky-950/40']" @click="open(record)"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m16 4 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/></svg></button>
+                            <button v-if="admin && tab === 'motat' && editable(record)" type="button" aria-label="Gerçekleşmedi olarak işaretle" title="Gerçekleşmedi" :class="[rowActionBase, 'h-7 w-7 border-rose-500/50 p-0 text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40']" @click="markNotOccurred(record)"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-width="2"/><path stroke-linecap="round" stroke-width="2" d="m9 9 6 6m0-6-6 6"/></svg></button>
                             <span v-if="admin && record.transport_status === 'cancelled'" class="inline-flex rounded-md bg-slate-200 px-2 py-1 text-[10px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">Gerçekleşmedi</span>
                             <template v-if="tab === 'adr' && canClassifyAdr && record.transport_status !== 'cancelled'">
                                 <template v-if="adrRow === record.id">
@@ -901,6 +902,7 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
                                 </template>
                             </template>
                             <button v-if="tab === 'adr' && record.transport_status !== 'cancelled' && record.adr_approved_at && (adrCatalog[record.un_number] || record.adr_reference) && record.adr_name && record.adr_class" type="button" :class="[rowActionBase, 'border-slate-400/60 text-slate-700 hover:bg-slate-100 dark:border-slate-500/60 dark:text-slate-200 dark:hover:bg-slate-700']" @click="copyAdr(record)">Kopyala</button>
+                          </div>
                         </td>
                     </tr>
                 </tbody>
