@@ -27,6 +27,7 @@ const isActivePath = (href) => {
         const selectedSection = new URLSearchParams(page.url.split('?')[1] || '').get('section') || 'overview';
         return currentPath === '/muhasebe' && selectedSection === href.split('=')[1];
     }
+    if (href === '/muhasebe/fatura-listesi') return currentPath === href;
     if (href === '/teklif-takip') return currentPath === href || (currentPath.startsWith('/teklif-takip/') && currentPath !== '/teklif-takip/yeni');
     if (href === '/tmgd-takip') return currentPath === href || (currentPath.startsWith(`${href}/`) && currentPath !== `${href}/gorsel-rapor`);
     if (['/atik-takip', '/teklif-takip/yeni'].includes(href)) return currentPath === href;
@@ -35,6 +36,13 @@ const isActivePath = (href) => {
 
 const navItemClasses = (href) => [
     'group flex min-h-9 min-w-0 cursor-pointer items-center gap-3 overflow-hidden rounded-lg px-3 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600',
+    isCollapsed && !isMobileMenuOpen ? 'lg:justify-center lg:px-0' : '',
+    isActivePath(href)
+        ? 'bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-400'
+        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white',
+];
+const accountingNavItemClasses = (href) => [
+    'group flex min-h-7 min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600',
     isCollapsed && !isMobileMenuOpen ? 'lg:justify-center lg:px-0' : '',
     isActivePath(href)
         ? 'bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-400'
@@ -95,9 +103,10 @@ const toggleTheme = () => {
                     <Link href="/tmgd-takip" title="Tesisler" :class="navItemClasses('/tmgd-takip')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-7h6v7" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Tesisler</span></Link>
                     <Link href="/tmgd-takip/gorsel-rapor" title="Görsel Rapor" :class="navItemClasses('/tmgd-takip/gorsel-rapor')" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Görsel Rapor</span></Link>
                 </div>
-                <div v-if="isAccountingPage" class="space-y-1">
-                    <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Muhasebe</p>
-                    <Link v-for="section in [{ key: 'overview', label: 'Genel Bakış' }, { key: 'companies', label: 'Cari Firmalar' }, { key: 'cdhs', label: 'ÇDHS' }, { key: 'ced_ptd', label: 'ÇED-PTD' }, { key: 'cys_csed_pir', label: 'ÇYPS-ÇSED-PİRHS' }, { key: 'kzcdhs', label: 'KZÇDHS' }, { key: 'waste_transport', label: 'ATIK TAŞIMA' }, { key: 'd_class_treatment', label: 'D SINIFI ATSHS' }, { key: 'tmgd', label: 'TMGD' }, { key: 'project', label: 'Proje' }]" :key="section.key" :href="`/muhasebe?section=${section.key}`" :title="section.label" :class="navItemClasses(`/muhasebe?section=${section.key}`)" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5h16v14H4zM8 9h8m-8 4h5M8 16h3" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">{{ section.label }}</span></Link>
+                <div v-if="isAccountingPage" class="space-y-0.5">
+                    <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-6 items-center px-2 text-[9px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Muhasebe</p>
+                    <Link v-for="section in [{ key: 'overview', label: 'Genel Bakış' }, { key: 'companies', label: 'Cari Firmalar' }, { key: 'cdhs', label: 'ÇDHS' }, { key: 'ced_ptd', label: 'ÇED-PTD' }, { key: 'cys_csed_pir', label: 'ÇYPS-ÇSED-PİRHS' }, { key: 'kzcdhs', label: 'KZÇDHS' }, { key: 'waste_transport', label: 'ATIK TAŞIMA' }, { key: 'd_class_treatment', label: 'D SINIFI ATSHS' }, { key: 'tmgd', label: 'TMGD' }, { key: 'project', label: 'Proje' }]" :key="section.key" :href="`/muhasebe?section=${section.key}`" :title="section.label" :class="accountingNavItemClasses(`/muhasebe?section=${section.key}`)" @click="isMobileMenuOpen = false"><svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5h16v14H4zM8 9h8m-8 4h5M8 16h3" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">{{ section.label }}</span></Link>
+                    <Link href="/muhasebe/fatura-listesi" title="Fatura Listesi" :class="accountingNavItemClasses('/muhasebe/fatura-listesi')" @click="isMobileMenuOpen = false"><svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3h10a2 2 0 012 2v14l-2-1-3 1-2-1-3 1-2-1V5a2 2 0 012-2zm2 5h6m-6 4h6m-6 4h3" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Fatura Listesi</span></Link>
                 </div>
                 <div v-if="isModuleSelectionPage && user?.role === 'admin'" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Yönetim</p>

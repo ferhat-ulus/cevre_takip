@@ -126,6 +126,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
     Route::middleware([EnsureAccountingModuleSelected::class, 'module.access:accounting'])->group(function () {
         Route::get('/muhasebe', [AccountingController::class, 'index'])->name('accounting.index');
+        Route::get('/muhasebe/fatura-listesi', [EnvironmentInvoiceController::class, 'index'])->name('accounting.environment-invoices.index');
         Route::post('/api/muhasebe/fatura-listesi', [EnvironmentInvoiceController::class, 'import'])->middleware('module.write:accounting')->name('accounting.environment-invoices.import');
         Route::post('/api/muhasebe/vadeler', [AccountingController::class, 'storeReceivable'])->middleware('module.write:accounting')->name('accounting.receivables.store');
         Route::post('/api/muhasebe/cariler', [AccountingController::class, 'storeAccountingCompany'])->middleware('module.write:accounting')->name('accounting.companies.store');

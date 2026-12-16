@@ -336,10 +336,7 @@ const saveTopicEditor = () => {
             </div>
 
             <section v-if="canUploadInvoiceList" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div><h2 class="font-bold">Çevre Takip fatura listesini yükle</h2><p class="mt-1 text-xs text-slate-400">Excel’in altı sütunu korunur. Dosyanın kendisi saklanmaz; yalnızca satırlar portala aktarılır.</p></div>
-                    <a href="/fatura-bilgileri" class="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">Fatura Bilgileri sayfasını aç</a>
-                </div>
+                <div><h2 class="font-bold">Fatura listesini yükle</h2><p class="mt-1 text-xs text-slate-400">Excel’in altı sütunu korunur. Dosyanın kendisi saklanmaz; yalnızca satırlar portala aktarılır. Arama için Muhasebe menüsündeki Fatura Listesi’ni açın.</p></div>
                 <form class="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end" @submit.prevent="submitInvoiceUpload">
                     <label class="text-xs font-semibold text-slate-300">Fatura dönemi
                         <input v-model="invoiceUpload.period" required type="month" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">

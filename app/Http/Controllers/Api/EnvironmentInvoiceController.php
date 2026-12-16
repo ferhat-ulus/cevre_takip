@@ -40,7 +40,8 @@ class EnvironmentInvoiceController extends Controller
             });
         }
 
-        $records = $query?->paginate(30)->withQueryString();
+        $hasSearched = $search !== '';
+        $records = $query && $hasSearched ? $query->paginate(30)->withQueryString() : null;
         $periods = EnvironmentInvoiceImport::query()->orderByDesc('period_month')->pluck('period_month')
             ->map(fn ($date) => CarbonImmutable::parse($date)->format('Y-m'))->values();
         $accountingModule = AppModule::query()->where('key', 'accounting')->first();
@@ -48,9 +49,12 @@ class EnvironmentInvoiceController extends Controller
             ? $request->user()->moduleAccesses()->where('module_id', $accountingModule->id)->value('role')
             : null;
 
-        return Inertia::render('FaturaBilgileri', [
+        $isAccounting = $request->routeIs('accounting.environment-invoices.index');
+
+        return Inertia::render($isAccounting ? 'MuhasebeFaturaBilgileri' : 'FaturaBilgileri', [
             'period' => $period,
             'search' => $search,
+            'hasSearched' => $hasSearched,
             'periods' => $periods,
             'importInfo' => $import ? [
                 'period' => $period,

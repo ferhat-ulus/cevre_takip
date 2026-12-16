@@ -13,6 +13,9 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Mevzuat takvimi, tesis ziyaretleri, yönetici onayları ve görsel raporlar.
 - Çevre izin/lisans, GFB, ÇED, atıksu görüşü ve diğer belge takibi.
 - Excel içe/dışa aktarma, duyurular, kullanıcı yönetimi, sistem ayarları ve yedekler.
+- **Fatura Bilgileri** sayfasında Muhasebe tarafından yüklenen aylık fatura listeleri aranabilir. Danışman/tesis atamasına göre filtre uygulanmaz; cari unvan veya vergi numarasıyla arama tüm aktarılan satırlarda yapılır.
+- Fatura listesi ilk açılışta satırları göstermez; kayıtlar arama yapıldıktan sonra listelenir. Masaüstünde özgün altı sütunuyla (Cari Kart Adı, TCKN/VKN, Açıklama, Evrak Tarihi, Seri No, Sıra No), telefonda ise aynı alanları daha kompakt kartlarla gösterir. Dönem filtresi varsayılan olarak önceki ayı açar ve başka aylara geçiş sağlar.
+- Fatura listesi Muhasebe modülünün kendi menüsünden de açılır; Muhasebe içindeki yükleme kutusu başka bir modüle yönlendirme yapmaz. Muhasebe kenar menüsündeki bağlantılar daha kompakt aralıklarla gösterilir.
 
 ### Atık Takip
 
@@ -58,6 +61,9 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Tahsilat ve vade ekranlarında KDV hariç asıl tutarlar gösterilir; KDV ve KDV dâhil toplam %20 oran üzerinden ayrıca hesaplanır ve her vade kaydında oran saklanır.
 - Asgari tarife tutarı ile fiilî sözleşme tutarı ayrı tutulur. 2026 ve önceki dönemlerin tutarları korunur; yeni yönetmelik dönemi 1 Ocak 2027'den başlar. 2027 resmi tarife girdileri yayımlandıktan sonra dönem sürümü eklenir.
 - Muhasebe modülü varsayılan olarak yönetici erişimindedir. Çalışanlara erişim kullanıcı/modül yetkilerinden ayrıca verilebilir.
+- Muhasebe > Genel Bakış ekranından `.xlsx` veya `.xls` fatura listesi, fatura dönemi seçilerek Çevre Takip'e aktarılır. Başlıklar Cari Kart Adı, TCKN/VKN, Açıklama, Evrak Tarihi, Seri No ve Sıra No olmalıdır. Cari unvanlar çevre tesisleriyle otomatik eşleştirilmez; aynı şirketin şube ve iş satırları Excel'deki ad ve açıklamayla korunur.
+- Yüklenen Excel dosyası saklanmaz; yalnızca altı sütundaki satırlar ve seçilen fatura dönemi veritabanına yazılır. Aynı döneme tekrar aktarım yapılırsa mevcut dönem listesi, kullanıcı yenilemeyi ayrıca onayladıktan sonra yeni dosyayla değiştirilir. Tekrar yükleme kopya satır oluşturmaz.
+- Fatura Bilgileri sayfasında dönem ve serbest metin araması bulunur; arama unvan, TCKN/VKN, açıklama, evrak tarihi, seri ve sıra numarasında çalışır. Liste sayfalanır; danışman ayrımı uygulanmaz.
 
 ## Güncel iş akışları
 
@@ -96,7 +102,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - **Grafikler ve raporlar:** Chart.js, Vue Chart.js ve PDF/görsel dışa aktarma araçları.
 
 Tesisin esnek profil verilerinin önemli bir kısmı firms tablosundaki data JSON alanında tutulur. Ziyaretler, kullanıcılar, onay talepleri ve günlük işlem kayıtları ayrı modeller/tablolardadır. Tesis profilindeki izin/lisans konu seçimleri profile.permitTopicKeys ve profile.licenseTopicKeys alanlarıyla saklanır. Teklif kayıtları offers, fiyat değişiklik geçmişi offer_price_histories tablolarında tutulur; konu etiketleri config/offer_tags.php kataloğundan alınır. TMGD tesisi, yükümlülük kaydı ve gerçekleşen ziyaretler sırasıyla tmgd_facilities, tmgd_obligation_entries ve tmgd_visits tablolarında tutulur.
-Muhasebe vade kayıtları accounting_receivables ve accounting_payments tablolarında; Muhasebe içinde yönetilen izin/lisans konu seçimi accounting_firm_topics tablosunda tutulur. Eski konu değişikliği talepleri accounting_topic_sync_requests tablosunda tarihsel olarak kalabilir; etkin onay akışında kullanılmaz.
+Muhasebe vade kayıtları accounting_receivables ve accounting_payments tablolarında; Muhasebe içinde yönetilen izin/lisans konu seçimi accounting_firm_topics tablosunda tutulur. Çevre Takip'te aranan dönemsel fatura satırları environment_invoice_imports ve environment_invoice_records tablolarında tutulur; her dönem için tek güncel aktarım bulunur. Kaynak Excel dosyası uygulama depolamasına alınmaz. Eski konu değişikliği talepleri accounting_topic_sync_requests tablosunda tarihsel olarak kalabilir; etkin onay akışında kullanılmaz.
 
 Mevzuat yükümlülüklerinin hesaplanması app/Services/ComplianceEngine.php içindedir. Varsayılan ve dinamik yükümlülükleri birlikte almak için ComplianceEngine::getAll() kullanılmalıdır.
 
@@ -106,6 +112,7 @@ API uçları oturum ve Inertia davranışlarıyla uyum için routes/web.php içi
 
 - Yedekleme Spatie Laravel Backup ile yapılır. Zamanlanmış görevler her gün 02.00'de yalnızca veritabanını, Pazar günü 02.15'te tam yedeği çalıştırır; temizleme günlük 01.30'da, yedek denetimi günlük 02.30'da çalışır. Sunucunun Laravel scheduler'ı çalışır durumda olmalıdır.
 - Canlı dağıtım betiği veritabanı yedeği alır, önceki ön yüz derlemesini korur, dağıtım paketini uygular, yapılandırma/rota/görünüm önbelleklerini temizler ve portalın HTTP yanıtını kontrol eder.
+- Fatura Bilgileri özelliği 16 Aralık 2026 tarihinde canlıya aktarılmıştır. Dağıtım öncesi veritabanı yedeği alınmış, `2026_12_16_090000_create_environment_invoice_information_tables` migration'ı uygulanmış ve portal HTTP 200 yanıtıyla doğrulanmıştır. Kasım 2026 Excel dosyası bu dağıtım sırasında aktarılmamıştır; muhasebe kullanıcısı dosyayı Muhasebe > Genel Bakış ekranından yükler.
 - Canlıya aktarım için PowerShell betiği scripts/deploy-live.ps1, sunucu tarafındaki uygulama betiği scripts/deploy-live-remote.sh kullanılır. Sunucuya erişim anahtarı, yedek hedefi ve diğer gizli değerler depoda tutulmamalı; yerel yapılandırmada kalmalıdır.
 - Dağıtım adımlarının, yedek geri yükleme yaklaşımının ve sunucu ön koşullarının ayrıntısı [DEPLOYMENT.md](DEPLOYMENT.md) içinde yer alır.
 
