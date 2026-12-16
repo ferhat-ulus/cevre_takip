@@ -1,6 +1,17 @@
 <?php
 
 return [
+    'environment-invoice-lookup' => [
+        'published' => true,
+        'publishedAt' => '2026-12-16',
+        'context' => 'portal',
+        'title' => 'Fatura Bilgilerine erişim ve arama',
+        'paragraphs' => [
+            'Muhasebe tarafından portala yüklenen fatura bilgilerine Çevre Takip modülünün sol menüsündeki Fatura Bilgileri bölümünden ulaşabilirsiniz.',
+            'Cari unvanı, VKN/TCKN veya fatura bilgilerini arama alanına yazmaya başlayın. En az iki karakter girdiğinizde eşleşen kayıtlar öneri olarak görünür; ilgili öneriye tıklayarak fatura satırlarını görüntüleyebilirsiniz.',
+            'Farklı bir dönemin kayıtları için Dönemi değiştir seçeneğini kullanabilirsiniz.',
+        ],
+    ],
     'contaminated-sites-declaration' => [
         'published' => true,
         'publishedAt' => '2026-12-04',

@@ -114,6 +114,7 @@ API uçları oturum ve Inertia davranışlarıyla uyum için routes/web.php içi
 - Yedekleme Spatie Laravel Backup ile yapılır. Zamanlanmış görevler her gün 02.00'de yalnızca veritabanını, Pazar günü 02.15'te tam yedeği çalıştırır; temizleme günlük 01.30'da, yedek denetimi günlük 02.30'da çalışır. Sunucunun Laravel scheduler'ı çalışır durumda olmalıdır.
 - Canlı dağıtım betiği veritabanı yedeği alır, önceki ön yüz derlemesini korur, dağıtım paketini uygular, yapılandırma/rota/görünüm önbelleklerini temizler ve portalın HTTP yanıtını kontrol eder.
 - Fatura Bilgileri özelliği 16 Aralık 2026 tarihinde canlıya aktarılmıştır. Dağıtım öncesi veritabanı yedeği alınmış, `2026_12_16_090000_create_environment_invoice_information_tables` migration'ı uygulanmış ve portal HTTP 200 yanıtıyla doğrulanmıştır. Kasım 2026 Excel dosyası bu dağıtım sırasında aktarılmamıştır; muhasebe kullanıcısı dosyayı Muhasebe > Genel Bakış ekranından yükler.
+- Fatura Bilgilerine Çevre Takip sol menüsünden erişim ve arama adımlarını açıklayan duyuru 16 Aralık 2026 tarihinde yayınlanmıştır.
 - Canlıya aktarım için PowerShell betiği scripts/deploy-live.ps1, sunucu tarafındaki uygulama betiği scripts/deploy-live-remote.sh kullanılır. Sunucuya erişim anahtarı, yedek hedefi ve diğer gizli değerler depoda tutulmamalı; yerel yapılandırmada kalmalıdır.
 - Dağıtım adımlarının, yedek geri yükleme yaklaşımının ve sunucu ön koşullarının ayrıntısı [DEPLOYMENT.md](DEPLOYMENT.md) içinde yer alır.
 
