@@ -47,8 +47,10 @@ const currentTime = ref(Date.now());
 let clockInterval;
 
 const selectedConsultant = ref('all');
+const visibleDateRange = ref(null);
 const facilitySearch = ref('');
 const showFacilitySuggestions = ref(false);
+let eventsRequestController = null;
 const facilitySuggestions = computed(() => {
     const query = facilitySearch.value.trim().toLocaleLowerCase('tr-TR');
     if (query.length < 2 || form.value.firm_id) return [];
@@ -151,7 +153,20 @@ const calendarOptions = computed(() => ({
     events: calendarEvents.value,
     dateClick: handleDateClick,
     eventClick: handleEventClick,
-    datesSet: saveCalendarState,
+    datesSet: (arg) => {
+        saveCalendarState(arg);
+        const start = new Date(arg.view.activeStart);
+        const lastVisibleDay = new Date(arg.view.activeEnd);
+        lastVisibleDay.setDate(lastVisibleDay.getDate() - 1);
+        const toDateKey = (date) => {
+            return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        };
+        const range = { from: toDateKey(start), to: toDateKey(lastVisibleDay) };
+        if (visibleDateRange.value?.from === range.from && visibleDateRange.value?.to === range.to) return;
+        visibleDateRange.value = range;
+        calendarEvents.value = [];
+        fetchEvents();
+    },
     dayCellClassNames: (arg) => {
         const dateStr = arg.dateStr;
         const isHoliday = props.holidays.includes(dateStr);
@@ -164,19 +179,26 @@ const calendarOptions = computed(() => ({
 }));
 
 const fetchEvents = async () => {
+    if (!visibleDateRange.value) return;
+    eventsRequestController?.abort();
+    const controller = new AbortController();
+    eventsRequestController = controller;
     loading.value = true;
     try {
-        const url = selectedConsultant.value === 'all' 
-            ? '/api/visits' 
-            : `/api/visits?consultant=${selectedConsultant.value}`;
-            
-        const response = await fetch(url);
+        const params = new URLSearchParams({
+            from: visibleDateRange.value.from,
+            to: visibleDateRange.value.to,
+        });
+        if (selectedConsultant.value !== 'all') params.set('consultant', selectedConsultant.value);
+
+        const response = await fetch(`/api/visits?${params.toString()}`, { signal: controller.signal });
         const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Ziyaretler yüklenemedi.');
         calendarEvents.value = data.events || [];
     } catch (err) {
-        console.error('Ziyaretler yüklenemedi', err);
+        if (err.name !== 'AbortError') console.error('Ziyaretler yüklenemedi', err);
     } finally {
-        loading.value = false;
+        if (!controller.signal.aborted && eventsRequestController === controller) loading.value = false;
     }
 };
 
@@ -541,11 +563,11 @@ onMounted(() => {
     clockInterval = window.setInterval(() => {
         currentTime.value = Date.now();
     }, 30_000);
-    fetchEvents();
 });
 
 onUnmounted(() => {
     window.clearInterval(clockInterval);
+    eventsRequestController?.abort();
 });
 </script>
 

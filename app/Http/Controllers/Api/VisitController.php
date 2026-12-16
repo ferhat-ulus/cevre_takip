@@ -120,8 +120,14 @@ class VisitController extends Controller
     {
         $user = $request->user();
         $consultantFilter = $request->query('consultant', 'all');
+        $range = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+        abort_if(Carbon::parse($range['from'])->diffInDays(Carbon::parse($range['to'])) > 62, 422, 'Takvimde en fazla 63 günlük aralık görüntülenebilir.');
         
         $query = Visit::with(['firm', 'user', 'completedBy:id,name']);
+        $query->whereBetween('visit_date', [$range['from'], $range['to']]);
         if ($user->role === 'admin') {
             $query->with('ministryEnteredBy:id,name');
         }
@@ -136,7 +142,7 @@ class VisitController extends Controller
         $pendingDeletionIds = VisitApprovalRequest::query()
             ->where('request_type', 'delete')
             ->where('status', 'pending')
-            ->whereNotNull('visit_id')
+            ->whereIn('visit_id', $visits->modelKeys())
             ->pluck('visit_id')
             ->map(fn ($id) => (string) $id)
             ->all();
