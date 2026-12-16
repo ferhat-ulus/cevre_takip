@@ -88,6 +88,10 @@ class AccountingController extends Controller
             ->orderByDesc('accounting_change_logs.created_at')->limit(50)
             ->get(['accounting_change_logs.id','accounting_change_logs.entity_type','accounting_change_logs.entity_id','accounting_change_logs.action','accounting_change_logs.note','accounting_change_logs.created_at','users.name as actor'])
             ->map(fn ($log) => ['id' => $log->id, 'type' => $log->entity_type, 'entity_id' => $log->entity_id, 'action' => $log->action, 'note' => $log->note, 'created_at' => $log->created_at, 'actor' => $log->actor]);
+        $accountingModule = \App\Models\AppModule::query()->where('key', 'accounting')->first();
+        $accountingRole = $accountingModule
+            ? $request->user()->moduleAccesses()->where('module_id', $accountingModule->id)->value('role')
+            : null;
         $firmIds = $firms->pluck('id')->merge($receivables->pluck('firm_id'))->unique()->values();
         $firmNames = Firm::query()->whereIn('id', $firmIds)->get(['id', 'data'])
             ->mapWithKeys(fn (Firm $firm) => [$firm->id => $firm->data['name'] ?? 'İsimsiz tesis']);
@@ -375,6 +379,7 @@ class AccountingController extends Controller
                 'vat_rate' => 20,
             ],
             'isAdmin' => $request->user()->role === 'admin',
+            'canUploadInvoiceList' => $request->user()->role === 'admin' || $accountingRole === \App\Models\AppModule::ROLE_ADVISOR,
         ]);
     }
 

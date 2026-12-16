@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
@@ -24,7 +24,9 @@ const props = defineProps({
     licenseTopics: { type: Array, default: () => [] },
     summary: { type: Object, default: () => ({}) },
     isAdmin: { type: Boolean, default: false },
+    canUploadInvoiceList: { type: Boolean, default: false },
 });
+const page = usePage();
 
 const money = (value) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Number(value || 0));
 const day = (value) => value ? new Intl.DateTimeFormat('tr-TR').format(new Date(`${value}T00:00:00`)) : '—';
@@ -43,6 +45,13 @@ const entry = useForm({
 const companyForm = useForm({ title: '', tax_office: '', tax_number: '', luca_code: '', address: '', contact_name: '', phone: '', email: '', note: '', change_note: '' });
 const editingCompanyId = ref(null);
 const engagementForm = useForm({ company_id: '', service_type: 'project', title: '', started_on: '', total_net_amount: '', vat_rate: 20, withholding_type: 'none', withholding_rate: 0, installments: [{ net_amount: '', planned_on: '' }, { net_amount: '', planned_on: '' }], note: '' });
+const previousInvoicePeriod = (() => { const date = new Date(); date.setDate(1); date.setMonth(date.getMonth() - 1); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; })();
+const invoiceUpload = useForm({ period: previousInvoicePeriod, file: null, replace_period: false });
+const submitInvoiceUpload = () => invoiceUpload.post('/api/muhasebe/fatura-listesi', {
+    forceFormData: true,
+    preserveScroll: true,
+    onSuccess: () => { invoiceUpload.file = null; invoiceUpload.replace_period = false; },
+});
 const engagementInstallmentCount = computed(() => engagementForm.installments.length);
 watch(() => engagementForm.withholding_type, (type) => {
     const rates = { none: 0, consulting_9_10: 90, road_freight_2_10: 20, road_service_5_10: 50, other_5_10: 50 };
@@ -270,6 +279,7 @@ const saveTopicEditor = () => {
 <template>
     <Head title="Muhasebe" />
     <div class="accounting-page space-y-5 text-slate-700 dark:text-slate-100">
+        <p v-if="page.props.flash?.success" role="status" class="rounded-lg border border-emerald-700 bg-emerald-900/20 p-3 text-sm font-semibold text-emerald-200">{{ page.props.flash.success }}</p>
         <section class="rounded-2xl border border-slate-700 bg-[#1e293b] p-5 sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -324,6 +334,27 @@ const saveTopicEditor = () => {
                     { label: 'Fatura kaydı bekleyen', value: overview.totals.uninvoiced_net, detail: 'Seçilen döneme ait, henüz faturası kesilmemiş kayıtlar' },
                 ]" :key="card.label" class="rounded-xl border border-slate-700 bg-[#1e293b] p-4"><p class="text-xs font-semibold text-slate-400">{{ card.label }}</p><p class="mt-2 text-xl font-bold">{{ money(card.value) }}</p><p class="mt-1 text-xs text-slate-400">{{ card.detail }}</p></article>
             </div>
+
+            <section v-if="canUploadInvoiceList" class="rounded-2xl border border-slate-700 bg-[#1e293b] p-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div><h2 class="font-bold">Çevre Takip fatura listesini yükle</h2><p class="mt-1 text-xs text-slate-400">Excel’in altı sütunu korunur. Dosyanın kendisi saklanmaz; yalnızca satırlar portala aktarılır.</p></div>
+                    <a href="/fatura-bilgileri" class="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">Fatura Bilgileri sayfasını aç</a>
+                </div>
+                <form class="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end" @submit.prevent="submitInvoiceUpload">
+                    <label class="text-xs font-semibold text-slate-300">Fatura dönemi
+                        <input v-model="invoiceUpload.period" required type="month" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
+                    </label>
+                    <label class="text-xs font-semibold text-slate-300">Excel dosyası (.xlsx / .xls)
+                        <input required type="file" accept=".xlsx,.xls" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" @input="invoiceUpload.file = $event.target.files?.[0] || null">
+                    </label>
+                    <button :disabled="invoiceUpload.processing" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{{ invoiceUpload.processing ? 'Yükleniyor…' : 'Fatura listesini aktar' }}</button>
+                    <label class="flex items-start gap-2 text-xs text-amber-200 md:col-span-3">
+                        <input v-model="invoiceUpload.replace_period" type="checkbox" class="mt-0.5 rounded border-slate-500 bg-slate-800 text-emerald-500">
+                        <span>Seçilen dönem daha önce yüklendiyse mevcut listeyi bu dosyayla yenilemeyi onaylıyorum.</span>
+                    </label>
+                    <p v-if="invoiceUpload.errors.file || invoiceUpload.errors.period || invoiceUpload.errors.replace_period" class="text-xs text-rose-300 md:col-span-3">{{ invoiceUpload.errors.file || invoiceUpload.errors.period || invoiceUpload.errors.replace_period }}</p>
+                </form>
+            </section>
 
             <section class="overflow-hidden rounded-2xl border border-slate-700 bg-[#1e293b]">
                 <div class="border-b border-slate-700 p-4"><h2 class="font-bold">Hizmet konularına göre dönem özeti</h2><p class="mt-1 text-xs text-slate-400">Faturalar kesim tarihine, tahsilatlar tahsilat tarihine göre hesaplanır. Alacak ve gecikme dönem sonundaki durumu gösterir.</p></div>

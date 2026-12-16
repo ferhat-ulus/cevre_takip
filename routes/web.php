@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\PersonalWorkPlanController;
 use App\Http\Controllers\Api\OfferController;
 use App\Http\Controllers\Api\TmgdController;
 use App\Http\Controllers\Api\AccountingController;
+use App\Http\Controllers\Api\EnvironmentInvoiceController;
 
 // GİRİŞ VE ÇIKIŞ ROTALARI
 Route::get('/login', function () {
@@ -125,6 +126,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
     Route::middleware([EnsureAccountingModuleSelected::class, 'module.access:accounting'])->group(function () {
         Route::get('/muhasebe', [AccountingController::class, 'index'])->name('accounting.index');
+        Route::post('/api/muhasebe/fatura-listesi', [EnvironmentInvoiceController::class, 'import'])->middleware('module.write:accounting')->name('accounting.environment-invoices.import');
         Route::post('/api/muhasebe/vadeler', [AccountingController::class, 'storeReceivable'])->middleware('module.write:accounting')->name('accounting.receivables.store');
         Route::post('/api/muhasebe/cariler', [AccountingController::class, 'storeAccountingCompany'])->middleware('module.write:accounting')->name('accounting.companies.store');
         Route::put('/api/muhasebe/cariler/{company}', [AccountingController::class, 'updateAccountingCompany'])->middleware('module.write:accounting')->name('accounting.companies.update');
@@ -243,6 +245,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/tesisler', [FirmController::class, 'index'])->name('firms.index');
     Route::get('/firma/{id}', [FirmController::class, 'show'])->name('firms.show');
+    Route::get('/fatura-bilgileri', [EnvironmentInvoiceController::class, 'index'])->name('invoices.environment.index');
     Route::get('/izin-lisans', [LicenseController::class, 'index'])->name('licenses.index');
     Route::get('/emisyon', [EmissionController::class, 'index'])->name('emissions.index');
     Route::get('/ziyaret-takvimi', [VisitController::class, 'index'])->name('visits.index'); 
