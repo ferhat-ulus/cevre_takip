@@ -40,7 +40,19 @@ class EnvironmentInvoiceController extends Controller
             });
         }
 
-        $hasSearched = $search !== '';
+        $suggestionRequest = $request->boolean('suggestions');
+        $suggestions = $query && $suggestionRequest && mb_strlen($search) >= 2
+            ? (clone $query)->limit(8)->get()->map(fn ($record) => [
+                'id' => $record->id,
+                'current_account_name' => $record->current_account_name,
+                'tax_id' => $record->tax_id,
+                'description' => $record->description,
+                'document_date' => $record->document_date?->format('Y-m-d'),
+                'series_no' => $record->series_no,
+                'sequence_no' => $record->sequence_no,
+            ])->values()
+            : [];
+        $hasSearched = $search !== '' && !$suggestionRequest;
         $records = $query && $hasSearched ? $query->paginate(30)->withQueryString() : null;
         $periods = EnvironmentInvoiceImport::query()->orderByDesc('period_month')->pluck('period_month')
             ->map(fn ($date) => CarbonImmutable::parse($date)->format('Y-m'))->values();
@@ -55,6 +67,8 @@ class EnvironmentInvoiceController extends Controller
             'period' => $period,
             'search' => $search,
             'hasSearched' => $hasSearched,
+            'suggestionQuery' => $suggestionRequest ? $search : '',
+            'suggestions' => $suggestions,
             'periods' => $periods,
             'importInfo' => $import ? [
                 'period' => $period,

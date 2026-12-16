@@ -16,6 +16,7 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - **Fatura Bilgileri** sayfasında Muhasebe tarafından yüklenen aylık fatura listeleri aranabilir. Danışman/tesis atamasına göre filtre uygulanmaz; cari unvan veya vergi numarasıyla arama tüm aktarılan satırlarda yapılır.
 - Fatura listesi ilk açılışta satırları göstermez; kayıtlar arama yapıldıktan sonra listelenir. Masaüstünde özgün altı sütunuyla (Cari Kart Adı, TCKN/VKN, Açıklama, Evrak Tarihi, Seri No, Sıra No), telefonda ise aynı alanları daha kompakt kartlarla gösterir. Dönem filtresi varsayılan olarak önceki ayı açar ve başka aylara geçiş sağlar.
 - Fatura listesi Muhasebe modülünün kendi menüsünden de açılır; Muhasebe içindeki yükleme kutusu başka bir modüle yönlendirme yapmaz. Muhasebe kenar menüsündeki bağlantılar daha kompakt aralıklarla gösterilir.
+- Fatura aramasında iki veya daha fazla karakter yazılınca dönem içindeki eşleşmeler öneri olarak açılır; öneri seçildiğinde ilgili cari kartın kayıtları listelenir. Masaüstü tablosu sayfa genişliğine uyum sağlar ve uzun metinleri hücre içinde alt satıra böler.
 
 ### Atık Takip
 

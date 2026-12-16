@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 
 
@@ -12,6 +12,8 @@ const props = defineProps({
     records: { type: Object, default: () => ({ data: [], current_page: 1, last_page: 1, total: 0, links: [] }) },
     canUpload: { type: Boolean, default: false },
     accountingMode: { type: Boolean, default: false },
+    suggestions: { type: Array, default: () => [] },
+    suggestionQuery: { type: String, default: '' },
 });
 
 
@@ -19,6 +21,9 @@ const page = usePage();
 const query = ref(props.search);
 const selectedPeriod = ref(props.period);
 const periodFilterOpen = ref(false);
+const suggestionsOpen = ref(false);
+let suggestionTimer;
+const skipSuggestionWatch = ref(false);
 const periodLabel = computed(() => {
     const [year, month] = props.period.split('-').map(Number);
     return new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1));
@@ -31,6 +36,7 @@ const paginationLabel = (label) => {
     return String(label).replace(/<[^>]*>/g, '').trim();
 };
 const baseUrl = computed(() => props.accountingMode ? '/muhasebe/fatura-listesi' : '/fatura-bilgileri');
+const matchingSuggestions = computed(() => query.value.trim() === props.suggestionQuery ? props.suggestions : []);
 const applyFilters = (extra = {}) => router.get(baseUrl.value, {
     period: selectedPeriod.value,
     q: query.value.trim() || undefined,
@@ -40,7 +46,42 @@ const changePeriod = (period) => {
     selectedPeriod.value = period;
     applyFilters();
 };
-const search = () => applyFilters();
+const search = () => {
+    window.clearTimeout(suggestionTimer);
+    suggestionsOpen.value = false;
+    applyFilters();
+};
+const chooseSuggestion = (suggestion) => {
+    skipSuggestionWatch.value = true;
+    query.value = suggestion.current_account_name;
+    suggestionsOpen.value = false;
+    applyFilters();
+};
+watch(query, (value) => {
+    if (skipSuggestionWatch.value) {
+        skipSuggestionWatch.value = false;
+        return;
+    }
+    window.clearTimeout(suggestionTimer);
+    const term = value.trim();
+    if (term.length < 2) {
+        suggestionsOpen.value = false;
+        return;
+    }
+    suggestionsOpen.value = true;
+    suggestionTimer = window.setTimeout(() => {
+        router.get(baseUrl.value, {
+            period: selectedPeriod.value,
+            q: term,
+            suggestions: 1,
+        }, {
+            only: ['suggestions', 'suggestionQuery', 'search', 'hasSearched', 'records'],
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        });
+    }, 250);
+});
 const goToPage = (url) => {
     if (!url) return;
     const parsed = new URL(url, window.location.origin);
@@ -61,9 +102,16 @@ const goToPage = (url) => {
 
         <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
             <form class="flex flex-col gap-3 md:flex-row" @submit.prevent="search">
-                <label class="min-w-0 flex-1">
+                <label class="relative min-w-0 flex-1">
                     <span class="sr-only">Fatura bilgisi ara</span>
                     <input v-model="query" type="search" placeholder="Cari unvanı, VKN/TCKN, açıklama veya fatura numarası ara" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-white" />
+                    <div v-if="suggestionsOpen && query.trim().length >= 2 && matchingSuggestions.length" class="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-slate-300 bg-white p-1 shadow-xl dark:border-slate-600 dark:bg-slate-800">
+                        <button v-for="suggestion in matchingSuggestions" :key="suggestion.id" type="button" class="block w-full rounded-md px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-700" @mousedown.prevent="chooseSuggestion(suggestion)">
+                            <span class="block truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{{ suggestion.current_account_name }}</span>
+                            <span class="mt-0.5 block truncate text-[10px] text-slate-500 dark:text-slate-400">{{ suggestion.tax_id || 'VKN/TCKN yok' }} · {{ suggestion.description || 'Açıklama yok' }} · {{ dateLabel(suggestion.document_date) }}</span>
+                        </button>
+                    </div>
+                    <p v-else-if="suggestionsOpen && query.trim().length >= 2 && matchingSuggestions.length === 0 && props.suggestionQuery === query.trim()" class="absolute left-0 right-0 top-full z-20 mt-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-500 shadow-xl dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400">Eşleşen fatura önerisi bulunamadı.</p>
                 </label>
                 <button type="submit" class="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500">Ara</button>
             </form>
@@ -87,19 +135,19 @@ const goToPage = (url) => {
         </section>
 
         <section v-if="records.data.length" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
-            <div class="hidden overflow-x-auto md:block">
-                <table class="w-full min-w-[1050px] table-fixed text-left text-xs">
+            <div class="hidden overflow-hidden md:block">
+                <table class="w-full table-fixed text-left text-[11px]">
                     <thead class="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
-                        <tr><th class="w-[27%] px-3 py-2.5">Cari Kart Adı</th><th class="w-[12%] px-3 py-2.5">TCKN/VKN</th><th class="w-[33%] px-3 py-2.5">Açıklama</th><th class="w-[11%] px-3 py-2.5">Evrak Tarihi</th><th class="w-[7%] px-3 py-2.5">Seri No</th><th class="w-[10%] px-3 py-2.5">Sıra No</th></tr>
+                        <tr><th class="w-[25%] break-words px-2 py-2">Cari Kart Adı</th><th class="w-[11%] break-words px-2 py-2">TCKN/VKN</th><th class="w-[31%] break-words px-2 py-2">Açıklama</th><th class="w-[12%] break-words px-2 py-2">Evrak Tarihi</th><th class="w-[8%] break-words px-2 py-2">Seri No</th><th class="w-[13%] break-words px-2 py-2">Sıra No</th></tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
-                        <tr v-for="record in records.data" :key="record.id" class="align-top text-xs hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                            <td class="break-words px-3 py-2.5 font-medium text-slate-900 dark:text-slate-100">{{ record.current_account_name }}</td>
-                            <td class="break-all px-3 py-2.5 text-slate-600 dark:text-slate-300">{{ record.tax_id || '—' }}</td>
-                            <td class="break-words px-3 py-2.5 text-slate-600 dark:text-slate-300">{{ record.description || '—' }}</td>
-                            <td class="px-3 py-2.5 text-slate-600 dark:text-slate-300">{{ dateLabel(record.document_date) }}</td>
-                            <td class="px-3 py-2.5 text-slate-600 dark:text-slate-300">{{ record.series_no || '—' }}</td>
-                            <td class="px-3 py-2.5 text-slate-600 dark:text-slate-300">{{ record.sequence_no || '—' }}</td>
+                        <tr v-for="record in records.data" :key="record.id" class="align-top text-[11px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="break-words px-2 py-2 font-medium text-slate-900 dark:text-slate-100">{{ record.current_account_name }}</td>
+                            <td class="break-all px-2 py-2 text-slate-600 dark:text-slate-300">{{ record.tax_id || '—' }}</td>
+                            <td class="break-words px-2 py-2 text-slate-600 dark:text-slate-300">{{ record.description || '—' }}</td>
+                            <td class="break-words px-2 py-2 text-slate-600 dark:text-slate-300">{{ dateLabel(record.document_date) }}</td>
+                            <td class="break-words px-2 py-2 text-slate-600 dark:text-slate-300">{{ record.series_no || '—' }}</td>
+                            <td class="break-all px-2 py-2 text-slate-600 dark:text-slate-300">{{ record.sequence_no || '—' }}</td>
                         </tr>
                     </tbody>
                 </table>
