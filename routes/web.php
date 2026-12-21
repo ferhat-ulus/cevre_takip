@@ -148,11 +148,15 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         Route::get('/tmgd-takip/gorsel-rapor', [TmgdController::class, 'visualReport'])->name('tmgd.visual-report');
         Route::post('/api/tmgd/tesisler', [TmgdController::class, 'storeFacility'])->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}', [TmgdController::class, 'updateFacility'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::put('/api/tmgd/tesisler/{facility}/yetkili', [TmgdController::class, 'updateContact'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}/calisma-donemi', [TmgdController::class, 'updateEngagement'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::post('/api/tmgd/danisman-devri', [TmgdController::class, 'handover'])->middleware('module.write:tmgd');
         Route::get('/tmgd-takip/tesis/{facility}', [TmgdController::class, 'show'])->whereNumber('facility')->name('tmgd.facility');
         Route::put('/api/tmgd/tesisler/{facility}/yukumlulukler', [TmgdController::class, 'saveObligations'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::post('/api/tmgd/tesisler/{facility}/ziyaretler', [TmgdController::class, 'storeVisit'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::put('/api/tmgd/ziyaretler/{visit}', [TmgdController::class, 'updateVisit'])->whereNumber('visit')->middleware('module.write:tmgd');
+        Route::delete('/api/tmgd/ziyaretler/{visit}', [TmgdController::class, 'deleteVisit'])->whereNumber('visit')->middleware('module.write:tmgd');
+        Route::patch('/api/tmgd/ziyaret-degisiklikleri/{changeRequest}', [TmgdController::class, 'reviewVisitChange'])->whereNumber('changeRequest')->middleware('module.write:tmgd');
         Route::post('/api/tmgd/tesisler/{facility}/egitimler', [TmgdController::class, 'storeTraining'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::patch('/api/tmgd/tesisler/{facility}/egitimler/{training}', [TmgdController::class, 'updateTraining'])->whereNumber('facility')->whereNumber('training')->middleware('module.write:tmgd');
         Route::delete('/api/tmgd/tesisler/{facility}/egitimler/{training}', [TmgdController::class, 'deleteTraining'])->whereNumber('facility')->whereNumber('training')->middleware('module.write:tmgd');

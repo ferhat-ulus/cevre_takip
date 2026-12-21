@@ -10,6 +10,7 @@ use App\Models\TmgdObligationEntry;
 use App\Models\TmgdTrainingRecord;
 use App\Models\TmgdTrainingRecordHistory;
 use App\Models\TmgdVisit;
+use App\Models\TmgdVisitChangeRequest;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -89,6 +90,8 @@ class TmgdController extends Controller
         abort_unless($this->isCoordinator($request->user()), 403);
         $values = $request->validate([
             'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
+            'contact_name' => ['nullable', 'string', 'max:255'], 'contact_phone' => ['nullable', 'string', 'max:40'],
+            'contact_email' => ['nullable', 'email', 'max:255'], 'contact_note' => ['nullable', 'string', 'max:500'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
             'contract_date' => ['nullable', 'date_format:Y-m-d'], 'started_at' => ['nullable', 'date_format:Y-m-d'],
         ]);
@@ -122,6 +125,17 @@ class TmgdController extends Controller
                 'ip_address' => $request->ip(),
             ]);
         }
+        return response()->json(['ok' => true]);
+    }
+
+    public function updateContact(Request $request, TmgdFacility $facility)
+    {
+        $this->authorizeFacility($request->user(), $facility, true);
+        $values = $request->validate([
+            'contact_name' => ['nullable', 'string', 'max:255'], 'contact_phone' => ['nullable', 'string', 'max:40'],
+            'contact_email' => ['nullable', 'email', 'max:255'], 'contact_note' => ['nullable', 'string', 'max:500'],
+        ]);
+        $facility->update($values);
         return response()->json(['ok' => true]);
     }
 
@@ -193,11 +207,21 @@ class TmgdController extends Controller
             ]);
         return Inertia::render('TmgdTesis', [
             'facility' => ['id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
+                'contact_name' => $facility->contact_name, 'contact_phone' => $facility->contact_phone,
+                'contact_email' => $facility->contact_email, 'contact_note' => $facility->contact_note,
                 'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id,
                 'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
                 'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
             'obligations' => $obligations, 'trainings' => $trainings, 'trainingHistory' => $trainingHistory,
             'visits' => $visits, 'confirmingContacts' => $confirmingContacts, 'isCoordinator' => $this->isCoordinator($request->user()),
+            'visitChangeRequests' => $this->isCoordinator($request->user())
+                ? TmgdVisitChangeRequest::query()->whereHas('visit', fn ($q) => $q->where('facility_id', $facility->id))
+                    ->where('status', 'pending')->with('requester:id,name')->orderBy('created_at')
+                    ->get()->map(fn (TmgdVisitChangeRequest $change) => [
+                        'id' => $change->id, 'visit_id' => $change->visit_id, 'action' => $change->action,
+                        'payload' => $change->payload, 'requester' => $change->requester?->name,
+                        'created_at' => $change->created_at?->toIso8601String(),
+                    ])->values() : [],
             'selectedYear' => $year, 'years' => $years,
             'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
                 ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
@@ -277,10 +301,77 @@ class TmgdController extends Controller
     public function storeVisit(Request $request, TmgdFacility $facility)
     {
         $this->authorizeFacility($request->user(), $facility, true);
-        $values = $request->validate(['visited_at' => ['required', 'date', 'before_or_equal:today'], 'visit_note' => ['nullable', 'string', 'max:1000']]);
+        $values = $request->validate([
+            'visited_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'edevlet_notified_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:visited_at', 'before_or_equal:today'],
+            'visit_note' => ['nullable', 'string', 'max:1000'],
+        ]);
         $visit = TmgdVisit::create([...$values, 'facility_id' => $facility->id,
             'advisor_user_id' => $request->user()->id, 'created_by' => $request->user()->id]);
         return response()->json(['ok' => true, 'id' => $visit->id]);
+    }
+
+    public function updateVisit(Request $request, TmgdVisit $visit)
+    {
+        $this->authorizeFacility($request->user(), $visit->facility, true);
+        $values = $request->validate([
+            'visited_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'edevlet_notified_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:visited_at', 'before_or_equal:today'],
+            'visit_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        if ($this->isPreviousMonthVisit($visit) || $this->isPreviousMonthDate($values['visited_at'])) {
+            $this->createVisitChangeRequest($request, $visit, 'update', $values);
+            return response()->json(['ok' => true, 'approval_required' => true]);
+        }
+        $visit->update($values);
+        return response()->json(['ok' => true, 'approval_required' => false]);
+    }
+
+    public function deleteVisit(Request $request, TmgdVisit $visit)
+    {
+        $this->authorizeFacility($request->user(), $visit->facility, true);
+        if ($this->isPreviousMonthVisit($visit)) {
+            $this->createVisitChangeRequest($request, $visit, 'delete', null);
+            return response()->json(['ok' => true, 'approval_required' => true]);
+        }
+        $visit->delete();
+        return response()->json(['ok' => true, 'approval_required' => false]);
+    }
+
+    public function reviewVisitChange(Request $request, TmgdVisitChangeRequest $changeRequest)
+    {
+        abort_unless($this->isCoordinator($request->user()), 403);
+        $values = $request->validate(['decision' => ['required', 'in:approve,reject']]);
+        DB::transaction(function () use ($changeRequest, $values, $request) {
+            $change = TmgdVisitChangeRequest::query()->lockForUpdate()->findOrFail($changeRequest->id);
+            abort_unless($change->status === 'pending', 422, 'Bu talep daha önce sonuçlandırılmış.');
+            if ($values['decision'] === 'approve') {
+                if ($change->action === 'delete') $change->visit()->delete();
+                else $change->visit()->update($change->payload ?? []);
+            }
+            $change->update(['status' => $values['decision'] === 'approve' ? 'approved' : 'rejected',
+                'reviewed_by' => $request->user()->id, 'reviewed_at' => now('Europe/Istanbul')]);
+        });
+        return response()->json(['ok' => true]);
+    }
+
+    private function isPreviousMonthVisit(TmgdVisit $visit): bool
+    {
+        return $this->isPreviousMonthDate($visit->visited_at);
+    }
+
+    private function isPreviousMonthDate(string $date): bool
+    {
+        return CarbonImmutable::parse($date, 'Europe/Istanbul')->startOfMonth()
+            ->lt(CarbonImmutable::now('Europe/Istanbul')->startOfMonth());
+    }
+
+    private function createVisitChangeRequest(Request $request, TmgdVisit $visit, string $action, ?array $payload): void
+    {
+        abort_if(TmgdVisitChangeRequest::query()->where('visit_id', $visit->id)->where('status', 'pending')->exists(),
+            422, 'Bu ziyaret için sonuçlanmamış bir değişiklik talebi zaten var.');
+        TmgdVisitChangeRequest::create(['visit_id' => $visit->id, 'requested_by' => $request->user()->id,
+            'action' => $action, 'payload' => $payload, 'status' => 'pending']);
     }
 
     public function confirmVisit(Request $request, TmgdVisit $visit)
@@ -525,9 +616,12 @@ class TmgdController extends Controller
         if ($status === 'pending' && $today->gt($due)) $status = 'overdue';
         if ($status === 'confirmed' && $visit->confirmation_date && CarbonImmutable::parse($visit->confirmation_date)->gt($due)) $status = 'late_confirmed';
         return ['id' => $visit->id, 'visited_at' => $visit->visited_at?->format('Y-m-d'), 'confirmation_due' => $due->format('Y-m-d'),
+            'edevlet_notified_at' => $visit->edevlet_notified_at?->format('Y-m-d'),
+            'edevlet_due' => CarbonImmutable::parse($visit->visited_at)->addDays(15)->format('Y-m-d'),
             'confirmation_status' => $status, 'confirmation_date' => $visit->confirmation_date?->format('Y-m-d'),
             'confirming_contact' => $visit->confirming_contact, 'confirmation_note' => $visit->confirmation_note,
-            'visit_note' => $visit->visit_note, 'advisor' => $visit->advisor?->name];
+            'visit_note' => $visit->visit_note, 'advisor' => $visit->advisor?->name,
+            'approval_required' => $this->isPreviousMonthVisit($visit)];
     }
 
     private function visibleFacilities(User $user, bool $coordinator)

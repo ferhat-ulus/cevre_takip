@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TmgdFacility extends Model
 {
-    protected $fillable = ['name', 'address', 'contract_date', 'started_at', 'ended_at', 'status', 'consultant_user_id', 'created_by'];
+    protected $fillable = ['name', 'address', 'contact_name', 'contact_phone', 'contact_email', 'contact_note', 'contract_date', 'started_at', 'ended_at', 'status', 'consultant_user_id', 'created_by'];
 
     protected function casts(): array { return ['contract_date' => 'date', 'started_at' => 'date', 'ended_at' => 'date']; }
 
