@@ -1,0 +1,14 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class EnvironmentPermitEvent extends Model
+{
+    protected $guarded = [];
+    protected function casts(): array { return ['changes' => 'array']; }
+    public function process(): BelongsTo { return $this->belongsTo(EnvironmentPermitProcess::class, 'process_id'); }
+    public function user(): BelongsTo { return $this->belongsTo(User::class); }
+}

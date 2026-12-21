@@ -21,7 +21,7 @@ class EnsureModuleWriteAccess
             ? $user?->moduleAccesses()->where('module_id', $module->id)->value('role')
             : null;
 
-        if ($role === AppModule::ROLE_ADVISOR || ($moduleKey === 'tmgd' && $role === 'coordinator')) {
+        if ($role === AppModule::ROLE_ADVISOR || (in_array($moduleKey, ['environment', 'tmgd'], true) && $role === 'coordinator')) {
             return $next($request);
         }
 
