@@ -40,7 +40,7 @@ class FirmController extends Controller
 
         usort($firms, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 
-        $consultants = User::activeConsultants()
+        $consultants = User::activeModuleConsultants('environment')
             ->orderBy('name')->get(['id', 'name', 'username']);
 
         return Inertia::render('Tesisler', [
@@ -56,7 +56,11 @@ class FirmController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'sector' => 'nullable|string|max:255',
-            'consultant_user_id' => 'nullable|integer|exists:users,id',
+            'consultant_user_id' => ['nullable', 'integer', function ($attribute, $value, $fail) {
+                if ($value && !User::activeModuleConsultants('environment')->whereKey($value)->exists()) {
+                    $fail('Atanacak danışmanın Çevre Takip modülünde danışman izni olmalıdır.');
+                }
+            }],
         ]);
 
         $id = uniqid(); 
@@ -79,8 +83,8 @@ class FirmController extends Controller
         ];
 
         $consultantId = $user->role === 'admin' ? $request->integer('consultant_user_id') : $user->id;
-        if ($consultantId && !User::activeConsultants()->whereKey($consultantId)->exists()) {
-            return response()->json(['error' => 'Atanacak danışman aktif bir kullanıcı olmalıdır.'], 422);
+        if ($consultantId && !User::activeModuleConsultants('environment')->whereKey($consultantId)->exists()) {
+            return response()->json(['error' => 'Atanacak danışmanın Çevre Takip modülünde danışman izni olmalıdır.'], 422);
         }
 
         Firm::create(['id' => $id, 'consultant_user_id' => $consultantId ?: null, 'data' => $firmData]);
@@ -168,7 +172,7 @@ class FirmController extends Controller
             'canVerifyWastewater' => ComplianceEngine::canVerifyWastewaterAnnually($firmData),
             'wastewaterVerification' => ComplianceEngine::wastewaterVerification($firmData, Carbon::today(\App\Services\BusinessCalendar::TIMEZONE)),
             'consultants' => $user->role === 'admin'
-                ? User::activeConsultants()->orderBy('name')->get(['id', 'name', 'username'])
+                ? User::activeModuleConsultants('environment')->orderBy('name')->get(['id', 'name', 'username'])
                 : [],
             'evaluations' => $ev,
             'meta' => [
@@ -246,7 +250,11 @@ class FirmController extends Controller
             'profile.licenseTopicKeys' => ['sometimes', 'array', 'max:100'],
             'profile.licenseTopicKeys.*' => ['string', 'distinct', \Illuminate\Validation\Rule::in(array_column(config('environment_permit_catalog.licenses'), 'key'))],
             'items' => ['nullable', 'array'],
-            'consultant_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'consultant_user_id' => ['nullable', 'integer', function ($attribute, $value, $fail) {
+                if ($value && !User::activeModuleConsultants('environment')->whereKey($value)->exists()) {
+                    $fail('Atanacak danışmanın Çevre Takip modülünde danışman izni olmalıdır.');
+                }
+            }],
         ]);
 
         $oldConsultant = $firm->consultantName();
@@ -258,10 +266,10 @@ class FirmController extends Controller
         if ($hasConsultantPatch) {
             $newConsultantId = $patch['consultant_user_id'] ?: null;
             $newConsultant = $newConsultantId
-                ? User::activeConsultants()->find($newConsultantId)
+                ? User::activeModuleConsultants('environment')->find($newConsultantId)
                 : null;
             if ($newConsultantId && !$newConsultant) {
-                return response()->json(['error' => 'Atanacak danışman aktif bir kullanıcı olmalıdır.'], 422);
+                return response()->json(['error' => 'Atanacak danışmanın Çevre Takip modülünde danışman izni olmalıdır.'], 422);
             }
 
             $newConsultantLabel = $newConsultant?->name ?? 'Atanmamış';

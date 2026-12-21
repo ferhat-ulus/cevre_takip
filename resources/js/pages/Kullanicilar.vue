@@ -61,7 +61,9 @@ const filteredUsers = computed(() => {
         (u.email && u.email.toLowerCase().includes(q))
     );
 });
-const isAssignableConsultant = (user) => user.active && Boolean(user.can_be_consultant);
+const environmentModuleId = computed(() => props.modules.find(module => module.key === 'environment')?.id);
+const isAssignableConsultant = (user) => user.active && user.role === 'employee' && Boolean(user.can_be_consultant)
+    && user.module_accesses?.[environmentModuleId.value] === 'advisor';
 const isWasteStatisticsViewer = (user) => props.modules.some(module => module.key === 'waste' && user.module_accesses?.[module.id] === 'viewer');
 const activeConsultants = computed(() => props.users.filter(user =>
     isAssignableConsultant(user) && user.id !== selectedConsultant.value?.id

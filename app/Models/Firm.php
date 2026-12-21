@@ -22,7 +22,7 @@ class Firm extends Model {
                 return;
             }
 
-            $matches = User::query()->consultantCapable()
+            $matches = User::query()->activeModuleConsultants('environment')
                 ->where('name', $firm->data['consultant'])->pluck('id');
             if ($matches->count() === 1) {
                 $firm->consultant_user_id = $matches->first();

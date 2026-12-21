@@ -224,7 +224,7 @@ class ExcelController extends Controller
         $name = trim($name);
         if ($name === '') return null;
 
-        $matches = User::activeConsultants()->where('name', $name)->get(['id']);
+        $matches = User::activeModuleConsultants('environment')->where('name', $name)->get(['id']);
         if ($matches->count() === 1) return $matches->first()->id;
 
         $unread[] = [

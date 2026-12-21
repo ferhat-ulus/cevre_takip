@@ -79,12 +79,12 @@ class TmgdController extends Controller
             'archivedCount' => (clone $base)->where('status', 'archived')->count(),
             'isCoordinator' => $coordinator,
             'coordinatorAssigned' => AppModule::query()->where('key', 'tmgd')->whereHas('userAccesses', fn ($q) => $q->where('role', 'coordinator'))->exists(),
-            'consultants' => $coordinator ? User::query()->where('role', 'employee')->where('active', true)
-                ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
+            'consultants' => $coordinator ? User::activeModuleConsultants('tmgd', [AppModule::ROLE_ADVISOR, 'coordinator'])
                 ->orderBy('name')->get(['id', 'name']) : [],
             'handoverSources' => $coordinator ? User::query()->where('role', 'employee')->where(function ($q) use ($base) {
                     $q->whereIn('id', (clone $base)->whereNotNull('consultant_user_id')->select('consultant_user_id'))
-                        ->orWhereHas('moduleAccesses', fn ($access) => $access->whereHas('module', fn ($m) => $m->where('key', 'tmgd')));
+                    ->orWhereHas('moduleAccesses', fn ($access) => $access->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator'])
+                        ->whereHas('module', fn ($m) => $m->where('key', 'tmgd')));
                 })->orderBy('name')->get(['id', 'name', 'active']) : [],
             'handoverHistory' => $coordinator ? ActivityLog::query()->with('user:id,name')->where('action', 'tmgd_consultant_handover')
                 ->latest()->limit(10)->get()->map(fn (ActivityLog $log) => ['id' => $log->id, 'actor' => $log->user?->name ?? 'Sistem', 'description' => $log->description, 'created_at' => $log->created_at?->toIso8601String()])->values() : [],
@@ -255,8 +255,7 @@ class TmgdController extends Controller
                         'created_at' => $change->created_at?->toIso8601String(),
                     ])->values() : [],
             'selectedYear' => $year, 'years' => $years,
-            'consultants' => $this->isCoordinator($request->user()) ? User::query()->where('role', 'employee')->where('active', true)
-                ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))
+            'consultants' => $this->isCoordinator($request->user()) ? User::activeModuleConsultants('tmgd', [AppModule::ROLE_ADVISOR, 'coordinator'])
                 ->orderBy('name')->get(['id', 'name']) : [],
         ]);
     }
@@ -697,7 +696,7 @@ class TmgdController extends Controller
 
     private function isTmgdPersonnel(int $userId): bool
     {
-        return User::query()->where('id', $userId)->where('role', 'employee')->where('active', true)
-            ->whereHas('moduleAccesses', fn ($q) => $q->whereHas('module', fn ($m) => $m->where('key', 'tmgd'))->whereIn('role', [AppModule::ROLE_ADVISOR, 'coordinator']))->exists();
+        return User::activeModuleConsultants('tmgd', [AppModule::ROLE_ADVISOR, 'coordinator'])
+            ->whereKey($userId)->exists();
     }
 }
