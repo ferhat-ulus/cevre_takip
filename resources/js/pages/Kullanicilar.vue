@@ -62,8 +62,8 @@ const filteredUsers = computed(() => {
     );
 });
 const environmentModuleId = computed(() => props.modules.find(module => module.key === 'environment')?.id);
-const isAssignableConsultant = (user) => user.active && user.role === 'employee' && Boolean(user.can_be_consultant)
-    && user.module_accesses?.[environmentModuleId.value] === 'advisor';
+const isAssignableConsultant = (user) => user.active && Boolean(user.can_be_consultant)
+    && (user.role === 'admin' || (user.role === 'employee' && user.module_accesses?.[environmentModuleId.value] === 'advisor'));
 const isWasteStatisticsViewer = (user) => props.modules.some(module => module.key === 'waste' && user.module_accesses?.[module.id] === 'viewer');
 const activeConsultants = computed(() => props.users.filter(user =>
     isAssignableConsultant(user) && user.id !== selectedConsultant.value?.id

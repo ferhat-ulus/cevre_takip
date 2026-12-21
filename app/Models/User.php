@@ -71,13 +71,18 @@ class User extends Authenticatable
     public function scopeActiveModuleConsultants(Builder $query, string $moduleKey, array $roles = [AppModule::ROLE_ADVISOR]): Builder
     {
         return $query->consultantCapable()
-            ->where('role', 'employee')
             ->where('active', true)
-            ->whereHas('moduleAccesses', fn (Builder $access) => $access
-                ->whereIn('role', $roles)
-                ->whereHas('module', fn (Builder $module) => $module
-                    ->where('key', $moduleKey)
-                    ->where('is_active', true)));
+            ->where(function (Builder $user) use ($moduleKey, $roles): void {
+                $user->where('role', 'admin')
+                    ->orWhere(function (Builder $employee) use ($moduleKey, $roles): void {
+                        $employee->where('role', 'employee')
+                            ->whereHas('moduleAccesses', fn (Builder $access) => $access
+                                ->whereIn('role', $roles)
+                                ->whereHas('module', fn (Builder $module) => $module
+                                    ->where('key', $moduleKey)
+                                    ->where('is_active', true)));
+                    });
+            });
     }
 
     public function isConsultantCapable(): bool
