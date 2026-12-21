@@ -8,6 +8,7 @@ use App\Models\Offer;
 use App\Models\OfferDeletionRequest;
 use App\Models\OfferPriceHistory;
 use App\Models\OfferRevisionHistory;
+use App\Models\Config;
 use App\Models\User;
 use App\Services\ComplianceEngine;
 use App\Services\CdhsPricingCalculator;
@@ -72,6 +73,43 @@ class OfferController extends Controller
             'sourceOptions' => $this->sourceOptions(),
             'statusOptions' => $this->statusOptions(),
         ]);
+    }
+
+    public function definitions()
+    {
+        $definitions = config('offer_tag_definitions', []);
+        $overrides = Config::query()->find('offer_tag_definitions')?->v ?? [];
+        $definitions = array_map(function (array $definition) use ($overrides) {
+            $override = $overrides[$definition['tag']] ?? [];
+            return [...$definition, ...$override];
+        }, $definitions);
+
+        return Inertia::render('TeklifTanimlari', [
+            'definitions' => $definitions,
+            'isAdmin' => request()->user()?->role === 'admin',
+        ]);
+    }
+
+    public function updateDefinitions(Request $request)
+    {
+        abort_unless($request->user()?->role === 'admin', 403, 'Teklif tanımlarını yalnızca yöneticiler düzenleyebilir.');
+        $tags = config('offer_tags', []);
+        $values = $request->validate([
+            'definitions' => ['required', 'array', 'size:'.count($tags)],
+            'definitions.*.tag' => ['required', 'string', 'distinct', Rule::in($tags)],
+            'definitions.*.expansion' => ['required', 'string', 'max:255'],
+            'definitions.*.note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $saved = [];
+        foreach ($values['definitions'] as $definition) {
+            $saved[$definition['tag']] = [
+                'expansion' => trim($definition['expansion']),
+                'note' => trim((string) ($definition['note'] ?? '')),
+            ];
+        }
+        Config::query()->updateOrCreate(['k' => 'offer_tag_definitions'], ['v' => $saved]);
+        return response()->json(['ok' => true]);
     }
 
     public function create()

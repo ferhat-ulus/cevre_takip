@@ -28,7 +28,7 @@ const isActivePath = (href) => {
         return currentPath === '/muhasebe' && selectedSection === href.split('=')[1];
     }
     if (href === '/muhasebe/fatura-listesi') return currentPath === href;
-    if (href === '/teklif-takip') return currentPath === href || (currentPath.startsWith('/teklif-takip/') && currentPath !== '/teklif-takip/yeni');
+    if (href === '/teklif-takip') return currentPath === href || (currentPath.startsWith('/teklif-takip/') && !['/teklif-takip/yeni', '/teklif-takip/tanimlar'].includes(currentPath));
     if (href === '/tmgd-takip') return currentPath === href || (currentPath.startsWith(`${href}/`) && ![`${href}/gorsel-rapor`, `${href}/takvim`].includes(currentPath));
     if (['/atik-takip', '/teklif-takip/yeni'].includes(href)) return currentPath === href;
     return currentPath === href || currentPath.startsWith(`${href}/`);
@@ -97,6 +97,7 @@ const toggleTheme = () => {
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Teklif Takip</p>
                     <Link href="/teklif-takip" title="Genel Bakış" :class="navItemClasses('/teklif-takip')" :aria-current="isActivePath('/teklif-takip') ? 'page' : undefined" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h16v16H4zM8 8h8m-8 4h8m-8 4h5" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Genel Bakış</span></Link>
                     <Link href="/teklif-takip/yeni" title="Yeni Teklif" :class="navItemClasses('/teklif-takip/yeni')" :aria-current="page.url.startsWith('/teklif-takip/yeni') ? 'page' : undefined" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Yeni Teklif</span></Link>
+                    <Link href="/teklif-takip/tanimlar" title="Teklif etiketlerinin tanımları" :class="navItemClasses('/teklif-takip/tanimlar')" :aria-current="isActivePath('/teklif-takip/tanimlar') ? 'page' : undefined" @click="isMobileMenuOpen = false"><svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 014 16.5v-11zM8 7h8M8 11h8M8 15h5" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Tanımlar</span></Link>
                 </div>
                 <div v-if="isTmgdPage" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">TMGD Takip</p>

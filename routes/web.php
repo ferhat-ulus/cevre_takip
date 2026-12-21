@@ -169,6 +169,8 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
     Route::middleware([EnsureOfferModuleSelected::class, 'module.access:offers'])->group(function () {
         Route::get('/teklif-takip', [OfferController::class, 'index'])->name('offers.index');
+        Route::get('/teklif-takip/tanimlar', [OfferController::class, 'definitions'])->name('offers.definitions');
+        Route::put('/api/teklif-takip/tanimlar', [OfferController::class, 'updateDefinitions'])->middleware('admin')->name('offers.definitions.update');
         Route::get('/teklif-takip/yeni', [OfferController::class, 'create'])->name('offers.create');
         Route::get('/teklif-takip/{offer}/duzenle', [OfferController::class, 'edit'])->whereNumber('offer')->name('offers.edit');
         Route::post('/api/teklifler', [OfferController::class, 'store'])->middleware('module.write:offers')->name('offers.store');
