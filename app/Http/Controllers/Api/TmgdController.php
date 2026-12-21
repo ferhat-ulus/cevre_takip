@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AppModule;
 use App\Models\ActivityLog;
 use App\Models\TmgdFacility;
+use App\Models\TmgdFacilityNameChangeRequest;
 use App\Models\TmgdObligationEntry;
 use App\Models\TmgdTrainingRecord;
 use App\Models\TmgdTrainingRecordHistory;
@@ -92,6 +93,14 @@ class TmgdController extends Controller
             'selectedYear' => $selectedYear,
             'missingEdevletCount' => $missingEdevletCount,
             'missingEdevletVisits' => $missingEdevletVisits,
+            'nameChangeRequests' => $coordinator
+                ? TmgdFacilityNameChangeRequest::query()->with(['facility:id,name', 'requester:id,name'])
+                    ->where('status', 'pending')->latest()->get()->map(fn (TmgdFacilityNameChangeRequest $change) => [
+                        'id' => $change->id, 'facility_id' => $change->facility_id,
+                        'current_name' => $change->facility?->name ?? 'İsimsiz Tesis',
+                        'proposed_name' => $change->proposed_name, 'reason' => $change->reason,
+                        'requester' => $change->requester?->name ?? 'Kullanıcı',
+                    ])->values() : [],
         ]);
     }
 
@@ -136,7 +145,7 @@ class TmgdController extends Controller
     {
         abort_unless($this->isCoordinator($request->user()), 403);
         $values = $request->validate([
-            'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
+            'address' => ['nullable', 'string', 'max:2000'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
             'consultant_change_reason' => ['nullable', 'string', 'max:500'],
         ]);
@@ -244,6 +253,8 @@ class TmgdController extends Controller
                 'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id,
                 'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
                 'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
+            'pendingNameChange' => TmgdFacilityNameChangeRequest::query()->where('facility_id', $facility->id)->where('status', 'pending')->latest()->first()
+                ?->only(['proposed_name', 'reason', 'created_at']),
             'obligations' => $obligations, 'trainings' => $trainings, 'trainingHistory' => $trainingHistory,
             'visits' => $visits, 'confirmingContacts' => $confirmingContacts, 'isCoordinator' => $this->isCoordinator($request->user()),
             'visitChangeRequests' => $this->isCoordinator($request->user())
@@ -258,6 +269,63 @@ class TmgdController extends Controller
             'consultants' => $this->isCoordinator($request->user()) ? User::activeModuleConsultants('tmgd', [AppModule::ROLE_ADVISOR, 'coordinator'])
                 ->orderBy('name')->get(['id', 'name']) : [],
         ]);
+    }
+
+    public function requestFacilityNameChange(Request $request, TmgdFacility $facility)
+    {
+        $this->authorizeFacility($request->user(), $facility, true);
+        $values = $request->validate([
+            'proposed_name' => ['required', 'string', 'max:255'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $proposedName = trim($values['proposed_name']);
+        if (mb_strtolower($proposedName, 'UTF-8') === mb_strtolower(trim($facility->name), 'UTF-8')) {
+            return response()->json(['error' => 'Yeni unvan mevcut unvanla aynı.'], 422);
+        }
+        if (TmgdFacilityNameChangeRequest::where('facility_id', $facility->id)->where('status', 'pending')->exists()) {
+            return response()->json(['error' => 'Bu tesis için zaten koordinatör onayında bir unvan talebi var.'], 422);
+        }
+        TmgdFacilityNameChangeRequest::create([
+            'facility_id' => $facility->id, 'requested_by' => $request->user()->id,
+            'proposed_name' => $proposedName, 'reason' => trim((string) ($values['reason'] ?? '')) ?: null,
+        ]);
+        ActivityLog::create([
+            'user_id' => $request->user()->id, 'action' => 'tmgd_facility_name_requested',
+            'description' => "TMGD tesis unvanı değişikliği talep edildi: '{$facility->name}' → '{$proposedName}'.",
+            'ip_address' => $request->ip(),
+        ]);
+        return response()->json(['ok' => true]);
+    }
+
+    public function decideFacilityNameChange(Request $request, TmgdFacilityNameChangeRequest $changeRequest, string $decision)
+    {
+        abort_unless($this->isCoordinator($request->user()), 403, 'Unvan taleplerini yalnızca TMGD koordinatörü veya yönetici sonuçlandırabilir.');
+        abort_unless(in_array($decision, ['approve', 'reject'], true), 422);
+        $values = $request->validate(['review_note' => ['nullable', 'string', 'max:1000']]);
+        return DB::transaction(function () use ($request, $changeRequest, $decision, $values) {
+            $change = TmgdFacilityNameChangeRequest::query()->lockForUpdate()->findOrFail($changeRequest->id);
+            abort_unless($change->status === 'pending', 422, 'Bu talep daha önce sonuçlandırılmış.');
+            $facility = TmgdFacility::query()->lockForUpdate()->findOrFail($change->facility_id);
+            $oldName = $facility->name;
+            if ($decision === 'approve') {
+                $facility->name = $change->proposed_name;
+                $facility->save();
+            }
+            $change->status = $decision === 'approve' ? 'approved' : 'rejected';
+            $change->reviewed_by = $request->user()->id;
+            $change->reviewed_at = now();
+            $change->review_note = trim((string) ($values['review_note'] ?? '')) ?: null;
+            $change->save();
+            ActivityLog::create([
+                'user_id' => $request->user()->id,
+                'action' => $decision === 'approve' ? 'tmgd_facility_name_approved' : 'tmgd_facility_name_rejected',
+                'description' => $decision === 'approve'
+                    ? "TMGD tesis unvanı '{$oldName}' → '{$change->proposed_name}' olarak güncellendi."
+                    : "TMGD tesis unvanı değişikliği reddedildi: '{$change->proposed_name}'." . ($change->review_note ? " Not: {$change->review_note}" : ''),
+                'ip_address' => $request->ip(),
+            ]);
+            return response()->json(['ok' => true]);
+        });
     }
 
     public function saveObligations(Request $request, TmgdFacility $facility)

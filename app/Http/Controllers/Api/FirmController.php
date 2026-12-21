@@ -9,9 +9,11 @@ use App\Models\Config;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\FirmLog;
+use App\Models\FirmNameChangeRequest;
 use App\Services\ComplianceEngine;
 use Carbon\Carbon;
 use Inertia\Inertia;
+use Illuminate\Support\Facades\DB;
 
 class FirmController extends Controller
 {
@@ -43,9 +45,23 @@ class FirmController extends Controller
         $consultants = User::activeModuleConsultants('environment')
             ->orderBy('name')->get(['id', 'name', 'username']);
 
+        $nameChangeRequests = $user->role === 'admin'
+            ? FirmNameChangeRequest::with(['firm', 'requester:id,name'])
+                ->where('status', 'pending')->latest()->get()->map(fn ($change) => [
+                    'id' => $change->id,
+                    'firm_id' => $change->firm_id,
+                    'current_name' => $change->firm?->data['name'] ?? 'İsimsiz Tesis',
+                    'proposed_name' => $change->proposed_name,
+                    'reason' => $change->reason,
+                    'requester' => $change->requester?->name ?? 'Kullanıcı',
+                    'created_at' => $change->created_at,
+                ])->values()
+            : [];
+
         return Inertia::render('Tesisler', [
             'firms' => $firms,
-            'consultants' => $consultants
+            'consultants' => $consultants,
+            'nameChangeRequests' => $nameChangeRequests,
         ]);
     }
 
@@ -106,6 +122,13 @@ class FirmController extends Controller
         $firmData['id'] = $firm->id;
         $firmData['consultant'] = $firm->consultantName();
         $firmData['consultant_user_id'] = $firm->consultant_user_id;
+        $pendingNameChange = FirmNameChangeRequest::query()
+            ->where('firm_id', $firm->id)->where('status', 'pending')->latest()->first();
+        $firmData['pendingNameChange'] = $pendingNameChange ? [
+            'proposed_name' => $pendingNameChange->proposed_name,
+            'reason' => $pendingNameChange->reason,
+            'created_at' => $pendingNameChange->created_at,
+        ] : null;
 
         if (!isset($firmData['items'])) $firmData['items'] = [];
         foreach (ComplianceEngine::keys() as $k) {
@@ -318,6 +341,94 @@ class FirmController extends Controller
         $firm->save();
 
         return response()->json(['ok' => true]);
+    }
+
+    public function requestNameChange(Request $request, string $id)
+    {
+        $user = $request->user();
+        $firm = Firm::findOrFail($id);
+        if ($user->role !== 'admin' && !$firm->isAssignedTo($user)) {
+            return response()->json(['error' => 'Bu tesis için unvan değişikliği talep etme yetkiniz yok.'], 403);
+        }
+
+        $validated = $request->validate([
+            'proposed_name' => ['required', 'string', 'max:255'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $proposedName = mb_strtoupper(trim($validated['proposed_name']), 'UTF-8');
+        $currentName = trim((string) ($firm->data['name'] ?? ''));
+        if (mb_strtolower($proposedName, 'UTF-8') === mb_strtolower($currentName, 'UTF-8')) {
+            return response()->json(['error' => 'Yeni unvan mevcut unvanla aynı.'], 422);
+        }
+
+        $pending = FirmNameChangeRequest::where('firm_id', $firm->id)->where('status', 'pending')->exists();
+        if ($pending) {
+            return response()->json(['error' => 'Bu tesis için zaten yönetici onayında bir unvan değişikliği talebi var.'], 422);
+        }
+
+        FirmNameChangeRequest::create([
+            'firm_id' => $firm->id,
+            'requested_by' => $user->id,
+            'proposed_name' => $proposedName,
+            'reason' => trim((string) ($validated['reason'] ?? '')) ?: null,
+        ]);
+
+        FirmLog::create([
+            'firm_id' => $firm->id,
+            'user_id' => $user->id,
+            'action' => 'name_change_requested',
+            'description' => "Tesis unvanı değişikliği talep edildi: '{$currentName}' → '{$proposedName}'.",
+        ]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function decideNameChange(Request $request, FirmNameChangeRequest $nameChangeRequest, string $decision)
+    {
+        if ($request->user()->role !== 'admin') {
+            return response()->json(['error' => 'Unvan değişikliği taleplerini yalnızca yöneticiler sonuçlandırabilir.'], 403);
+        }
+        if (!in_array($decision, ['approve', 'reject'], true)) {
+            return response()->json(['error' => 'Geçersiz karar.'], 422);
+        }
+
+        $validated = $request->validate(['review_note' => ['nullable', 'string', 'max:1000']]);
+
+        return DB::transaction(function () use ($request, $nameChangeRequest, $decision, $validated) {
+            $change = FirmNameChangeRequest::query()->lockForUpdate()->findOrFail($nameChangeRequest->id);
+            if ($change->status !== 'pending') {
+                return response()->json(['error' => 'Bu talep daha önce sonuçlandırılmış.'], 422);
+            }
+            $firm = Firm::query()->lockForUpdate()->findOrFail($change->firm_id);
+            $data = $firm->data;
+            $oldName = $data['name'] ?? 'İsimsiz Tesis';
+            $user = $request->user();
+
+            if ($decision === 'approve') {
+                $data['name'] = $change->proposed_name;
+                $data['updatedAt'] = now()->toDateTimeString();
+                $data['updatedBy'] = $user->name;
+                $firm->data = $data;
+                $firm->save();
+            }
+
+            $change->status = $decision === 'approve' ? 'approved' : 'rejected';
+            $change->reviewed_by = $user->id;
+            $change->reviewed_at = now();
+            $change->review_note = trim((string) ($validated['review_note'] ?? '')) ?: null;
+            $change->save();
+
+            FirmLog::create([
+                'firm_id' => $firm->id,
+                'user_id' => $user->id,
+                'action' => $decision === 'approve' ? 'name_change_approved' : 'name_change_rejected',
+                'description' => $decision === 'approve'
+                    ? "Yönetici tarafından tesis unvanı '{$oldName}' → '{$change->proposed_name}' olarak değiştirildi."
+                    : "Tesis unvanı değişikliği talebi reddedildi: '{$change->proposed_name}'." . ($change->review_note ? " Not: {$change->review_note}" : ''),
+            ]);
+
+            return response()->json(['ok' => true]);
+        });
     }
 
     public function updateEngagement(Request $request, $id)

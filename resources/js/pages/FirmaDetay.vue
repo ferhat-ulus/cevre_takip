@@ -28,6 +28,10 @@ const engagement = ref({
     ended_at: props.firm.serviceEndedAt || '',
 });
 const isSaving = ref(false);
+const showNameChangeModal = ref(false);
+const nameChangeSaving = ref(false);
+const nameChangeError = ref('');
+const nameChangeForm = ref({ proposed_name: '', reason: '' });
 const isSavingConsultant = ref(false);
 const isSavingEngagement = ref(false);
 const engagementError = ref('');
@@ -199,6 +203,29 @@ const save = async () => {
     }
 };
 
+const submitNameChange = async () => {
+    nameChangeSaving.value = true;
+    nameChangeError.value = '';
+    try {
+        const response = await fetch(`/api/firms/${props.firm.id}/name-change-request`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json', 'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+            },
+            body: JSON.stringify(nameChangeForm.value),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || data.message || 'Talep gönderilemedi.');
+        showNameChangeModal.value = false;
+        router.reload({ only: ['firm'] });
+    } catch (error) {
+        nameChangeError.value = error.message;
+    } finally {
+        nameChangeSaving.value = false;
+    }
+};
+
 const saveConsultantAssignment = async () => {
     if (!props.canManageEngagement) return;
 
@@ -274,10 +301,20 @@ const changeItemState = (key, state) => {
                 </div>
             </div>
 
-            <button v-if="canEdit" @click="save" :disabled="isSaving" class="w-full md:w-auto shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-all disabled:opacity-50 flex items-center justify-center space-x-2">
-                <svg v-if="isSaving" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                <span>{{ isSaving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet' }}</span>
-            </button>
+            <div v-if="canEdit" class="flex w-full shrink-0 flex-col gap-2 md:w-auto md:flex-row">
+                <button type="button" :disabled="!!firm.pendingNameChange" @click="nameChangeForm = { proposed_name: '', reason: '' }; nameChangeError = ''; showNameChangeModal = true" class="rounded-xl border border-indigo-300 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-indigo-500/10">
+                    Unvan değişikliği talep et
+                </button>
+                <button @click="save" :disabled="isSaving" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold shadow-sm transition-all disabled:opacity-50 flex items-center justify-center space-x-2">
+                    <svg v-if="isSaving" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <span>{{ isSaving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet' }}</span>
+                </button>
+            </div>
+        </div>
+
+        <div v-if="firm.pendingNameChange" class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-700 dark:bg-amber-950/30">
+            <p class="font-semibold text-amber-900 dark:text-amber-200">Unvan değişikliği yönetici onayında</p>
+            <p class="mt-1 text-amber-800 dark:text-amber-300">Önerilen yeni unvan: {{ firm.pendingNameChange.proposed_name }}</p>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -528,6 +565,26 @@ const changeItemState = (key, state) => {
                 </div>
             </div>
         </div>
+    </div>
+
+    <div v-if="showNameChangeModal" class="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4" @click.self="showNameChangeModal = false">
+        <section class="my-auto w-full max-w-lg space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-[#1e293b]">
+            <div>
+                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Tesis unvanı değişikliği talebi</h2>
+                <p class="mt-1 text-xs text-slate-500">Mevcut unvan: {{ firm.name }}. Yeni unvan yönetici onayından sonra uygulanır.</p>
+            </div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-200">Önerilen yeni unvan
+                <input v-model="nameChangeForm.proposed_name" maxlength="255" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-600 dark:bg-slate-800 dark:text-white" placeholder="Resmî tesis unvanı">
+            </label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-200">Açıklama (isteğe bağlı)
+                <textarea v-model="nameChangeForm.reason" rows="3" maxlength="1000" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-600 dark:bg-slate-800 dark:text-white" placeholder="Değişiklik nedenini yazabilirsiniz" />
+            </label>
+            <p v-if="nameChangeError" role="alert" class="rounded-lg bg-rose-50 p-2 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">{{ nameChangeError }}</p>
+            <div class="flex justify-end gap-2">
+                <button type="button" @click="showNameChangeModal = false" class="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">Vazgeç</button>
+                <button type="button" :disabled="nameChangeSaving || !nameChangeForm.proposed_name.trim()" @click="submitNameChange" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{{ nameChangeSaving ? 'Gönderiliyor…' : 'Onaya gönder' }}</button>
+            </div>
+        </section>
     </div>
 </template>
 

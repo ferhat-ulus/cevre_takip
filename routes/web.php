@@ -149,6 +149,9 @@ Route::middleware(['auth', 'session.current'])->group(function () {
         Route::get('/tmgd-takip/gorsel-rapor', [TmgdController::class, 'visualReport'])->name('tmgd.visual-report');
         Route::post('/api/tmgd/tesisler', [TmgdController::class, 'storeFacility'])->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}', [TmgdController::class, 'updateFacility'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::post('/api/tmgd/tesisler/{facility}/unvan-talebi', [TmgdController::class, 'requestFacilityNameChange'])->whereNumber('facility')->middleware('module.write:tmgd');
+        Route::post('/api/tmgd/unvan-talepleri/{changeRequest}/{decision}', [TmgdController::class, 'decideFacilityNameChange'])
+            ->whereNumber('changeRequest')->whereIn('decision', ['approve', 'reject'])->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}/yetkili', [TmgdController::class, 'updateContact'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::put('/api/tmgd/tesisler/{facility}/calisma-donemi', [TmgdController::class, 'updateEngagement'])->whereNumber('facility')->middleware('module.write:tmgd');
         Route::post('/api/tmgd/danisman-devri', [TmgdController::class, 'handover'])->middleware('module.write:tmgd');
@@ -302,6 +305,9 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
     Route::post('/api/firms', [FirmController::class, 'store'])->middleware('module.write:environment');
         Route::put('/api/firms/{id}', [FirmController::class, 'update'])->middleware('module.write:environment');
+        Route::post('/api/firms/{id}/name-change-request', [FirmController::class, 'requestNameChange'])->middleware('module.write:environment');
+        Route::post('/api/firm-name-change-requests/{nameChangeRequest}/{decision}', [FirmController::class, 'decideNameChange'])
+            ->whereNumber('nameChangeRequest')->whereIn('decision', ['approve', 'reject'])->middleware('admin');
         Route::put('/api/firms/{id}/engagement', [FirmController::class, 'updateEngagement'])->middleware('module.write:environment');
         Route::put('/api/firms/{id}/wastewater-verification', [FirmController::class, 'updateWastewaterVerification'])->middleware('module.write:environment');
     Route::delete('/api/firms/{id}', [FirmController::class, 'destroy'])->middleware('module.write:environment');

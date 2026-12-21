@@ -5,7 +5,8 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 
 const props = defineProps({
     firms: Array,
-    consultants: Array
+    consultants: Array,
+    nameChangeRequests: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -46,6 +47,30 @@ const isClosed = (firm) => firm.status === 'sonlandi' || firm.status === 'arsiv'
 const selectedFirmLogs = ref([]);
 const isLoadingLogs = ref(false);
 const selectedFirmName = ref('');
+const reviewingNameChangeId = ref(null);
+
+const decideNameChange = async (change, decision) => {
+    const action = decision === 'approve' ? 'onaylamak' : 'reddetmek';
+    if (!confirm(`“${change.proposed_name}” unvan değişikliği talebini ${action} istiyor musunuz?`)) return;
+    reviewingNameChangeId.value = change.id;
+    try {
+        const response = await fetch(`/api/firm-name-change-requests/${change.id}/${decision}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json', 'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+            },
+            body: JSON.stringify({}),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || data.message || 'Talep sonuçlandırılamadı.');
+        router.reload({ only: ['firms', 'nameChangeRequests'] });
+    } catch (error) {
+        alert(error.message);
+    } finally {
+        reviewingNameChangeId.value = null;
+    }
+};
 
 const filteredFirms = computed(() => {
     let result = props.firms;
@@ -228,6 +253,27 @@ const formatDate = (dateString) => {
                 <span>{{ toastMessage }}</span>
             </div>
         </div>
+
+        <section v-if="isAdmin && nameChangeRequests.length" class="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/30">
+            <div class="mb-3 flex items-center justify-between gap-3">
+                <h2 class="font-bold text-amber-900 dark:text-amber-200">Tesis unvanı değişikliği onayları</h2>
+                <span class="rounded-full bg-amber-200 px-2.5 py-1 text-xs font-bold text-amber-900 dark:bg-amber-900 dark:text-amber-200">{{ nameChangeRequests.length }} bekleyen</span>
+            </div>
+            <div class="space-y-2">
+                <article v-for="change in nameChangeRequests" :key="change.id" class="rounded-lg border border-amber-200 bg-white p-3 dark:border-amber-800 dark:bg-slate-900/60">
+                    <div class="grid gap-2 text-sm md:grid-cols-[1fr_auto] md:items-center">
+                        <div class="min-w-0">
+                            <p class="font-semibold text-slate-800 dark:text-slate-100">{{ change.current_name }} <span class="text-slate-400">→</span> {{ change.proposed_name }}</p>
+                            <p class="mt-1 text-xs text-slate-500">Talep eden: {{ change.requester }}<span v-if="change.reason"> · {{ change.reason }}</span></p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="button" :disabled="reviewingNameChangeId === change.id" @click="decideNameChange(change, 'approve')" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Onayla</button>
+                            <button type="button" :disabled="reviewingNameChangeId === change.id" @click="decideNameChange(change, 'reject')" class="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Reddet</button>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
 
         <div class="flex flex-col md:flex-row md:justify-between md:items-end gap-4">
             <div>

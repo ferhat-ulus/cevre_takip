@@ -4,7 +4,7 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
 
 defineOptions({ layout: PlatformLayout });
-const props = defineProps({ facilities: Array, isCoordinator: Boolean, coordinatorAssigned: Boolean, consultants: Array, handoverSources: Array, years: Array, selectedYear: Number, selectedStatus: String, activeCount: Number, archivedCount: Number, handoverHistory: Array, missingEdevletCount: Number, missingEdevletVisits: Array });
+const props = defineProps({ facilities: Array, isCoordinator: Boolean, coordinatorAssigned: Boolean, consultants: Array, handoverSources: Array, years: Array, selectedYear: Number, selectedStatus: String, activeCount: Number, archivedCount: Number, handoverHistory: Array, missingEdevletCount: Number, missingEdevletVisits: Array, nameChangeRequests: { type: Array, default: () => [] } });
 const consultantFilter = ref('all');
 const modal = ref(false);
 const saving = ref(false);
@@ -14,6 +14,7 @@ const handoverModal = ref(false);
 const handoverSaving = ref(false);
 const handoverError = ref('');
 const handoverForm = ref({ from_user_id: '', to_user_id: '', facility_ids: [], reason: '' });
+const reviewingNameChangeId = ref(null);
 const sourceFacilities = computed(() => props.facilities.filter(item => String(item.consultant_user_id || '') === String(handoverForm.value.from_user_id)));
 const visible = computed(() => props.facilities.filter(item => consultantFilter.value === 'all'
     || (consultantFilter.value === 'unassigned' ? !item.consultant_user_id : String(item.consultant_user_id || '') === consultantFilter.value)));
@@ -45,6 +46,17 @@ async function submitHandover() {
         handoverModal.value = false; router.visit('/tmgd-takip');
     } catch (e) { handoverError.value = e.message; } finally { handoverSaving.value = false; }
 }
+async function decideNameChange(change, decision) {
+    const verb = decision === 'approve' ? 'onaylamak' : 'reddetmek';
+    if (!window.confirm(`“${change.proposed_name}” unvan talebini ${verb} istiyor musunuz?`)) return;
+    reviewingNameChangeId.value = change.id;
+    try {
+        const response = await fetch(`/api/tmgd/unvan-talepleri/${change.id}/${decision}`, { method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' } });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || data.error || 'Talep sonuçlandırılamadı.');
+        router.reload({ only: ['facilities', 'nameChangeRequests'] });
+    } catch (e) { window.alert(e.message); } finally { reviewingNameChangeId.value = null; }
+}
 </script>
 
 <template>
@@ -61,6 +73,7 @@ async function submitHandover() {
             </div>
         </section>
         <p v-if="isCoordinator && !coordinatorAssigned" class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">TMGD koordinatörü henüz seçilmedi. Kullanıcılar ve Erişimler bölümünde bir kullanıcıya TMGD Takip erişimi verip rolünü “Koordinatör” olarak belirleyin.</p>
+        <section v-if="isCoordinator && nameChangeRequests.length" class="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/30"><div class="mb-3 flex items-center justify-between gap-3"><h2 class="font-bold text-amber-900 dark:text-amber-200">TMGD tesis unvanı değişikliği onayları</h2><span class="rounded-full bg-amber-200 px-2.5 py-1 text-xs font-bold text-amber-900 dark:bg-amber-900 dark:text-amber-200">{{ nameChangeRequests.length }} bekleyen</span></div><div class="space-y-2"><article v-for="change in nameChangeRequests" :key="change.id" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white p-3 dark:border-amber-800 dark:bg-slate-900/60"><div class="min-w-0 text-sm"><p class="font-semibold text-slate-800 dark:text-slate-100">{{ change.current_name }} <span class="text-slate-400">→</span> {{ change.proposed_name }}</p><p class="mt-1 text-xs text-slate-500">Talep eden: {{ change.requester }}<span v-if="change.reason"> · {{ change.reason }}</span></p></div><div class="flex gap-2"><button :disabled="reviewingNameChangeId === change.id" class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" @click="decideNameChange(change, 'approve')">Onayla</button><button :disabled="reviewingNameChangeId === change.id" class="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" @click="decideNameChange(change, 'reject')">Reddet</button></div></article></div></section>
         <section v-if="missingEdevletCount" class="rounded-xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-500/10"><h2 class="font-bold text-amber-900 dark:text-amber-200">e-Devlet bildirimi yapılmamış ziyaretler · {{ missingEdevletCount }}</h2><p class="mt-1 text-xs text-amber-800 dark:text-amber-300">İşaretlenmeyen ziyaretler aşağıda listeleniyor. Bu ana ekranda yalnızca size atanmış tesisler gösterilir.</p><div class="mt-3 grid gap-2 md:grid-cols-2"><Link v-for="visit in missingEdevletVisits" :key="visit.id" :href="`/tmgd-takip/tesis/${visit.facility_id}`" class="flex flex-wrap justify-between gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm hover:bg-amber-100 dark:border-amber-800 dark:bg-slate-900/50 dark:hover:bg-slate-800"><span class="font-semibold text-slate-800 dark:text-slate-100">{{ visit.facility }}</span><span class="text-amber-800 dark:text-amber-200">{{ new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium' }).format(new Date(`${visit.visited_at}T12:00:00`)) }} · {{ visit.advisor || 'Danışman' }}</span></Link></div><p v-if="missingEdevletCount > missingEdevletVisits.length" class="mt-2 text-xs text-amber-800 dark:text-amber-300">Son 12 kayıt gösteriliyor.</p></section>
         <div class="flex flex-wrap gap-2"><Link :href="`/tmgd-takip?status=active&year=${selectedYear}`" :class="['rounded-lg px-3 py-2 text-sm font-semibold', selectedStatus === 'active' ? 'bg-indigo-600 text-white' : 'border border-slate-300 dark:border-slate-600']">Aktif tesisler · {{ activeCount }}</Link><Link :href="`/tmgd-takip?status=archived&year=${selectedYear}`" :class="['rounded-lg px-3 py-2 text-sm font-semibold', selectedStatus === 'archived' ? 'bg-indigo-600 text-white' : 'border border-slate-300 dark:border-slate-600']">Arşiv · {{ archivedCount }}</Link></div>
         <details v-if="isCoordinator && handoverHistory?.length" class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-[#1e293b]"><summary class="cursor-pointer text-sm font-semibold dark:text-white">Son danışman devirleri ({{ handoverHistory.length }})</summary><div class="mt-3 space-y-2"><div v-for="item in handoverHistory" :key="item.id" class="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"><p class="text-xs text-slate-500">{{ item.actor }} · {{ formatDateTime(item.created_at) }}</p><p class="mt-1 text-sm dark:text-slate-200">{{ item.description }}</p></div></div></details>
