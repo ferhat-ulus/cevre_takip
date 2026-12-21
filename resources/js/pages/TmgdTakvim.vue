@@ -29,13 +29,26 @@ async function toggleEdevlet(visit, checked) {
     const response = await fetch(`/api/tmgd/ziyaretler/${visit.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' },
-        body: JSON.stringify({ visited_at: visit.visited_at, visit_note: visit.visit_note || '', edevlet_notified: checked }),
+        body: JSON.stringify({ visited_at: visit.visited_at, visit_note: visit.visit_note || '', edevlet_same_day: checked, edevlet_notified_at: checked ? visit.visited_at : null }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) { error.value = data.message || 'Bildirim durumu kaydedilemedi.'; return; }
     notice.value = data.approval_required ? 'Geçmiş ay kaydındaki değişiklik koordinatör onayına gönderildi.' : (checked ? 'e-Devlet bildirimi yapıldı olarak kaydedildi.' : 'e-Devlet bildirimi yapılmadı olarak işaretlendi.');
     router.reload({ only: ['visits'] });
 }
+async function saveEdevletDate(visit, date) {
+    error.value = ''; notice.value = '';
+    const response = await fetch(`/api/tmgd/ziyaretler/${visit.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' },
+        body: JSON.stringify({ visited_at: visit.visited_at, visit_note: visit.visit_note || '', edevlet_same_day: false, edevlet_notified_at: date || null }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) { error.value = data.message || 'Bildirim tarihi kaydedilemedi.'; return; }
+    notice.value = data.approval_required ? 'Geçmiş ay bildirimi tarih değişikliği koordinatör onayına gönderildi.' : 'e-Devlet bildirim tarihi kaydedildi.';
+    router.reload({ only: ['visits'] });
+}
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
 </script>
 
 <template>
@@ -54,7 +67,8 @@ async function toggleEdevlet(visit, checked) {
                         <article v-for="visit in grouped[cell.date] || []" :key="visit.id" class="rounded-md border p-1.5 text-[10px] leading-tight dark:border-slate-600 sm:p-2 sm:text-xs" :class="visit.edevlet_notified_at ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-500/10' : 'border-amber-200 bg-amber-50 dark:bg-amber-500/10'">
                             <Link :href="`/tmgd-takip/tesis/${visit.facility_id}`" class="block font-bold text-slate-800 hover:underline dark:text-slate-100">{{ visit.facility }}</Link>
                             <p class="mt-0.5 truncate text-slate-500">{{ visit.advisor || 'Danışman' }}</p>
-                            <label class="mt-1 flex cursor-pointer items-start gap-1 text-[9px] font-semibold sm:text-[10px]" :class="visit.edevlet_notified_at ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'"><input :checked="!!visit.edevlet_notified_at" type="checkbox" class="mt-0.5 h-3 w-3 shrink-0" @change="toggleEdevlet(visit, $event.target.checked)"><span>{{ visit.edevlet_notified_at ? `e-Devlet bildirildi · ${dateLabel(visit.edevlet_notified_at)}` : 'Ziyaret yapıldı · e-Devlet bildirimi yapılmadı' }}</span></label>
+                            <label class="mt-1 flex cursor-pointer items-start gap-1 text-[9px] font-semibold sm:text-[10px]" :class="visit.edevlet_notified_at ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'"><input :checked="visit.edevlet_notified_at === visit.visited_at" type="checkbox" class="mt-0.5 h-3 w-3 shrink-0" @change="toggleEdevlet(visit, $event.target.checked)"><span>e-Devlet bildirimi ziyaret tarihinde yapıldı</span></label>
+                            <label v-if="visit.edevlet_notified_at !== visit.visited_at" class="mt-1 flex items-center gap-1 text-[9px] text-slate-600 dark:text-slate-300 sm:text-[10px]">Bildirim tarihi<input :value="visit.edevlet_notified_at || ''" type="date" :min="visit.visited_at" :max="today()" class="min-w-0 rounded border bg-white px-1 py-0.5 text-[9px] dark:border-slate-600 dark:bg-slate-800 sm:text-[10px]" @change="saveEdevletDate(visit, $event.target.value)"></label>
                         </article>
                     </div></template>
                 </section>

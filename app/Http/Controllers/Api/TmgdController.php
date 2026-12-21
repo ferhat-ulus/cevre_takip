@@ -336,13 +336,11 @@ class TmgdController extends Controller
         $values = $request->validate([
             'visited_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'edevlet_notified_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:visited_at', 'before_or_equal:today'],
-            'edevlet_notified' => ['sometimes', 'boolean'],
+            'edevlet_same_day' => ['sometimes', 'boolean'],
             'visit_note' => ['nullable', 'string', 'max:1000'],
         ]);
-        if (array_key_exists('edevlet_notified', $values)) {
-            $values['edevlet_notified_at'] = $values['edevlet_notified'] ? now('Europe/Istanbul')->toDateString() : null;
-            unset($values['edevlet_notified']);
-        }
+        if (!empty($values['edevlet_same_day'])) $values['edevlet_notified_at'] = $values['visited_at'];
+        unset($values['edevlet_same_day']);
         $visit = TmgdVisit::create([...$values, 'facility_id' => $facility->id,
             'advisor_user_id' => $request->user()->id, 'created_by' => $request->user()->id]);
         return response()->json(['ok' => true, 'id' => $visit->id]);
@@ -354,14 +352,12 @@ class TmgdController extends Controller
         $values = $request->validate([
             'visited_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'edevlet_notified_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:visited_at', 'before_or_equal:today'],
-            'edevlet_notified' => ['sometimes', 'boolean'],
+            'edevlet_same_day' => ['sometimes', 'boolean'],
             'visit_note' => ['nullable', 'string', 'max:1000'],
         ]);
-        if (array_key_exists('edevlet_notified', $values)) {
-            $values['edevlet_notified_at'] = $values['edevlet_notified']
-                ? ($visit->edevlet_notified_at?->format('Y-m-d') ?? now('Europe/Istanbul')->toDateString()) : null;
-            unset($values['edevlet_notified']);
-        }
+        if (!empty($values['edevlet_same_day'])) $values['edevlet_notified_at'] = $values['visited_at'];
+        elseif (!array_key_exists('edevlet_notified_at', $values)) $values['edevlet_notified_at'] = $visit->edevlet_notified_at?->format('Y-m-d');
+        unset($values['edevlet_same_day']);
         if ($this->isPreviousMonthVisit($visit) || $this->isPreviousMonthDate($values['visited_at'])) {
             $this->createVisitChangeRequest($request, $visit, 'update', $values);
             return response()->json(['ok' => true, 'approval_required' => true]);
