@@ -114,6 +114,9 @@ const belowCdhsMinimum = computed(() => isCdhsOffer.value && cdhsMinimum.value &
 const vatAmount = computed(() => form.net_amount === '' || form.net_amount === null ? null : Math.round(Number(form.net_amount || 0) * 20) / 100);
 const grossAmount = computed(() => vatAmount.value === null ? null : Math.round((Number(form.net_amount || 0) + vatAmount.value) * 100) / 100);
 const sourceDetailLabel = computed(() => ({ person: 'Kişi adı', business: 'İşletme adı', other: 'Kaynak açıklaması' }[form.source_type] || 'Kaynak ayrıntısı'));
+watch(() => form.source_type, sourceType => {
+    if (!['person', 'business', 'other'].includes(sourceType)) form.source_detail = '';
+});
 const savedSourceLabel = computed(() => {
     const source = props.sourceOptions.find(item => item.value === props.offer?.source_type)?.label || '—';
     return props.offer?.source_detail ? `${source} · ${props.offer.source_detail}` : source;
@@ -310,7 +313,7 @@ const useCdhsMinimum = () => {
                 <p v-if="form.errors.tags" class="mt-2 text-xs text-rose-600">En az bir geçerli etiket seçin.</p>
                 <div class="mt-4 grid gap-3 sm:grid-cols-2">
                     <label class="text-xs font-semibold text-slate-600 dark:text-slate-300">Ulaşım kaynağı<select v-model="form.source_type" class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"><option v-for="source in sourceOptions" :key="source.value" :value="source.value">{{ source.label }}</option></select></label>
-                    <label v-if="form.source_type !== 'web'" class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ sourceDetailLabel }}<input v-model="form.source_detail" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
+                    <label v-if="['person', 'business', 'other'].includes(form.source_type)" class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ sourceDetailLabel }}<input v-model="form.source_detail" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-white"></label>
                 </div>
                 <p v-if="form.errors.source_detail" class="mt-2 text-xs text-rose-600">{{ form.errors.source_detail }}</p>
                 <div class="mt-4 rounded-lg border border-slate-200 p-3 dark:border-slate-700">

@@ -24,7 +24,7 @@ use Inertia\Inertia;
 
 class OfferController extends Controller
 {
-    private const SOURCES = ['web', 'person', 'business', 'other'];
+    private const SOURCES = ['web', 'person', 'business', 'other', 'e_ihale', 'direct_procurement'];
     private const STATUSES = ['olumlu', 'sozlesme_yenileme', 'olumsuz', 'bekleniyor', 'iptal'];
 
     public function index(Request $request)
@@ -382,7 +382,7 @@ class OfferController extends Controller
         }
         unset($validated['cdhs_permit_scope'], $validated['cdhs_permit_topic_keys'], $validated['cdhs_license_topic_keys']);
 
-        if ($validated['source_type'] !== 'web' && blank($validated['source_detail'] ?? null)) {
+        if (in_array($validated['source_type'], ['person', 'business', 'other'], true) && blank($validated['source_detail'] ?? null)) {
             throw ValidationException::withMessages(['source_detail' => 'Seçilen ulaşım kaynağı için ad veya açıklama girin.']);
         }
         if ($validated['status'] === 'bekleniyor' && !empty($validated['sent_date']) && empty($validated['follow_up_date'])) {
@@ -590,6 +590,7 @@ class OfferController extends Controller
         return [
             ['value' => 'web', 'label' => 'Web sitesi'], ['value' => 'person', 'label' => 'Kişi ismi'],
             ['value' => 'business', 'label' => 'İşletme ismi'], ['value' => 'other', 'label' => 'Diğer'],
+            ['value' => 'e_ihale', 'label' => 'E-ihale'], ['value' => 'direct_procurement', 'label' => 'Doğrudan temin'],
         ];
     }
 
