@@ -335,6 +335,16 @@ class ComplianceEngine
     private static function evalLinkedIzin(array $firm, array $d, array $it, array $out, Carbon $today, array $cfg): array
     {
         $iz = $firm['items']['izin'] ?? [];
+        $permitScope = trim((string) ($firm['profile']['izinKonusu'] ?? ''));
+        $waiverDate = ($iz['s'] ?? null) === 'muaf' ? self::pdate($iz['d'] ?? null) : null;
+        if ($permitScope === 'KAPSAMDIŞI' && $waiverDate) {
+            return array_replace($out, [
+                'state' => 'muaf',
+                'letterDate' => $waiverDate->toDateString(),
+                'label' => 'Çevre izin kapsam dışı; İl Uygunluk takibi uygulanmaz',
+                'tasks' => [],
+            ]);
+        }
         $izd = ($iz['s'] ?? null) === 'tarih' ? self::pdate($iz['d'] ?? null) : null;
         
         if ($izd) {
@@ -432,7 +442,9 @@ class ComplianceEngine
         }
 
         $ik = $p['izinKonusu'] ?? '';
-        if (!$ik) $out[] = ['k' => '_p', 't' => 'Çevre izin konusu girilmemiş'];
+        if (!in_array($ik, ['İZİN EK-1', 'İZİN EK-2', 'KAPSAMDIŞI'], true)) {
+            $out[] = ['k' => '_p', 't' => 'Çevre izin konusu girilmemiş'];
+        }
         $iz = $items['izin']['s'] ?? null;
         
         if ($ik && strpos($ik, 'İZİN') !== false && strpos($ik, 'KAPSAMDIŞI') === false && $iz === 'muaf') {

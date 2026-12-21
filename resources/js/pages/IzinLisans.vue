@@ -15,7 +15,7 @@ const selectedState = ref('all');
 const expandedTopics = ref({});
 const overdueCount = computed(() => props.firms.filter(firm => ['missing', 'overdue'].includes(firm.overallState)).length);
 const toggleTopics = id => { expandedTopics.value[id] = !expandedTopics.value[id]; };
-const scopeLabel = value => ({ 'İZİN EK-1': 'Ek-1', 'İZİN EK-2': 'Ek-2', 'KAPSAMDIŞI': 'Kapsam dışı' }[value] || value || 'Belirtilmemiş');
+const scopeLabel = value => ({ 'İZİN EK-1': 'Ek-1', 'İZİN EK-2': 'Ek-2', 'KAPSAMDIŞI': 'Kapsam dışı' }[value] || 'Ek kapsam seçilmemiş');
 
 const currentPage = ref(1);
 const itemsPerPage = ref(20); 

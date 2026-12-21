@@ -244,6 +244,7 @@ class FirmController extends Controller
             'profile' => ['nullable', 'array'],
             'profile.ekomvetPeriyot' => ['sometimes', 'in:6_ay,1_yil'],
             'profile.izinBelgeTuru' => ['sometimes', 'in:izin,gfb'],
+            'profile.izinKonusu' => ['sometimes', 'nullable', \Illuminate\Validation\Rule::in(['İZİN EK-1', 'İZİN EK-2', 'KAPSAMDIŞI'])],
             'profile.gfbTarihi' => ['nullable', 'date'],
             'profile.permitTopicKeys' => ['sometimes', 'array', 'max:20'],
             'profile.permitTopicKeys.*' => ['string', 'distinct', \Illuminate\Validation\Rule::in(array_column(config('environment_permit_catalog.permits'), 'key'))],
