@@ -12,7 +12,10 @@ const props = defineProps({
 const search = ref('');
 const selectedConsultant = ref('all');
 const selectedState = ref('all'); 
+const expandedTopics = ref({});
 const overdueCount = computed(() => props.firms.filter(firm => ['missing', 'overdue'].includes(firm.overallState)).length);
+const toggleTopics = id => { expandedTopics.value[id] = !expandedTopics.value[id]; };
+const scopeLabel = value => ({ 'İZİN EK-1': 'Ek-1', 'İZİN EK-2': 'Ek-2', 'KAPSAMDIŞI': 'Kapsam dışı' }[value] || value || 'Belirtilmemiş');
 
 const currentPage = ref(1);
 const itemsPerPage = ref(20); 
@@ -109,10 +112,18 @@ const formatDate = (dateString) => {
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
-                        <tr v-for="firm in paginatedFirms" :key="firm.id" class="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors text-xs">
+                        <template v-for="firm in paginatedFirms" :key="firm.id">
+                        <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors text-xs">
                             <td class="px-4 py-3">
-                                <Link :href="`/firma/${firm.id}`" class="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">{{ facilityDisplayName(firm.name) }}</Link>
-                                <div class="text-[10px] text-slate-500">{{ firm.sector }}</div>
+                                <Link :href="`/firma/${firm.id}`" class="block max-w-[230px] break-words text-[11px] font-bold leading-tight text-indigo-600 hover:underline dark:text-indigo-400">{{ facilityDisplayName(firm.name) }}</Link>
+                                <div class="mt-1 text-[9px] text-slate-500">{{ firm.sector }}</div>
+                                <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                    <span class="rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">{{ scopeLabel(firm.permitScope) }}</span>
+                                    <button v-if="firm.permitTopics?.length || firm.licenseTopics?.length" type="button" class="rounded px-1 py-0.5 text-[9px] font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700" :aria-expanded="Boolean(expandedTopics[firm.id])" @click="toggleTopics(firm.id)">
+                                        Konular {{ (firm.permitTopics?.length || 0) + (firm.licenseTopics?.length || 0) }} {{ expandedTopics[firm.id] ? '▴' : '▾' }}
+                                    </button>
+                                    <span v-else class="text-[9px] text-slate-400">Konu seçilmemiş</span>
+                                </div>
                             </td>
                             <td class="px-4 py-3 text-slate-600 dark:text-slate-400 font-medium">{{ firm.consultant }}</td>
                             <td class="px-4 py-3">
@@ -136,6 +147,23 @@ const formatDate = (dateString) => {
                                 <div v-if="firm.ilUygunluk.label" class="text-[10px] text-slate-400 mt-1 truncate max-w-[200px]" :title="firm.ilUygunluk.label">{{ firm.ilUygunluk.label }}</div>
                             </td>
                         </tr>
+                        <tr v-if="expandedTopics[firm.id]" class="bg-slate-50/70 dark:bg-slate-800/30">
+                            <td colspan="4" class="px-4 py-2.5">
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    <div class="rounded-md border border-slate-200 bg-white/70 p-2 dark:border-slate-700 dark:bg-slate-900/30">
+                                        <p class="mb-1 text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Çevre izin konuları</p>
+                                        <ul v-if="firm.permitTopics?.length" class="space-y-0.5 text-[10px] leading-snug text-slate-700 dark:text-slate-200"><li v-for="topic in firm.permitTopics" :key="topic">• {{ topic }}</li></ul>
+                                        <p v-else class="text-[10px] text-slate-400">Konu seçilmemiş</p>
+                                    </div>
+                                    <div class="rounded-md border border-slate-200 bg-white/70 p-2 dark:border-slate-700 dark:bg-slate-900/30">
+                                        <p class="mb-1 text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Lisans konuları</p>
+                                        <ul v-if="firm.licenseTopics?.length" class="space-y-0.5 text-[10px] leading-snug text-slate-700 dark:text-slate-200"><li v-for="topic in firm.licenseTopics" :key="topic">• {{ topic }}</li></ul>
+                                        <p v-else class="text-[10px] text-slate-400">Konu seçilmemiş</p>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                        </template>
                     </tbody>
                 </table>
             </div>
