@@ -63,6 +63,14 @@ class TmgdController extends Controller
         $years = range($firstYear, $currentYear);
         $selectedYear = (int) $request->query('year', $currentYear);
         if (!in_array($selectedYear, $years, true)) $selectedYear = $currentYear;
+        $visibleFacilityIds = (clone $base)->select('id');
+        $missingEdevletCount = TmgdVisit::query()->whereIn('facility_id', $visibleFacilityIds)->whereNull('edevlet_notified_at')->count();
+        $missingEdevletVisits = TmgdVisit::query()->with(['facility:id,name', 'advisor:id,name'])
+            ->whereIn('facility_id', $visibleFacilityIds)->whereNull('edevlet_notified_at')
+            ->orderByDesc('visited_at')->limit(12)->get()->map(fn (TmgdVisit $visit) => [
+                'id' => $visit->id, 'facility_id' => $visit->facility_id, 'facility' => $visit->facility?->name,
+                'visited_at' => $visit->visited_at?->format('Y-m-d'), 'advisor' => $visit->advisor?->name,
+            ])->values();
 
         return Inertia::render('TmgdTakip', [
             'facilities' => $facilities,
@@ -82,6 +90,30 @@ class TmgdController extends Controller
                 ->latest()->limit(10)->get()->map(fn (ActivityLog $log) => ['id' => $log->id, 'actor' => $log->user?->name ?? 'Sistem', 'description' => $log->description, 'created_at' => $log->created_at?->toIso8601String()])->values() : [],
             'years' => $years,
             'selectedYear' => $selectedYear,
+            'missingEdevletCount' => $missingEdevletCount,
+            'missingEdevletVisits' => $missingEdevletVisits,
+        ]);
+    }
+
+    public function calendar(Request $request)
+    {
+        $user = $request->user();
+        $coordinator = $this->isCoordinator($user);
+        $monthValue = (string) $request->query('month', now('Europe/Istanbul')->format('Y-m'));
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $monthValue)) $monthValue = now('Europe/Istanbul')->format('Y-m');
+        $month = CarbonImmutable::createFromFormat('Y-m', $monthValue, 'Europe/Istanbul')->startOfMonth();
+        $visits = TmgdVisit::query()->with(['facility:id,name,consultant_user_id', 'advisor:id,name'])
+            ->whereIn('facility_id', $this->visibleFacilities($user, $coordinator)->select('id'))
+            ->whereBetween('visited_at', [$month->toDateString(), $month->endOfMonth()->toDateString()])
+            ->orderBy('visited_at')->orderBy('id')->get()->map(fn (TmgdVisit $visit) => [
+                'id' => $visit->id, 'facility_id' => $visit->facility_id, 'facility' => $visit->facility?->name,
+                'visited_at' => $visit->visited_at?->format('Y-m-d'), 'edevlet_notified_at' => $visit->edevlet_notified_at?->format('Y-m-d'),
+                'advisor' => $visit->advisor?->name, 'visit_note' => $visit->visit_note,
+            ])->values();
+
+        return Inertia::render('TmgdTakvim', [
+            'month' => $monthValue, 'monthLabel' => ucfirst($month->locale('tr')->translatedFormat('F Y')),
+            'visits' => $visits, 'isCoordinator' => $coordinator,
         ]);
     }
 
@@ -304,8 +336,13 @@ class TmgdController extends Controller
         $values = $request->validate([
             'visited_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'edevlet_notified_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:visited_at', 'before_or_equal:today'],
+            'edevlet_notified' => ['sometimes', 'boolean'],
             'visit_note' => ['nullable', 'string', 'max:1000'],
         ]);
+        if (array_key_exists('edevlet_notified', $values)) {
+            $values['edevlet_notified_at'] = $values['edevlet_notified'] ? now('Europe/Istanbul')->toDateString() : null;
+            unset($values['edevlet_notified']);
+        }
         $visit = TmgdVisit::create([...$values, 'facility_id' => $facility->id,
             'advisor_user_id' => $request->user()->id, 'created_by' => $request->user()->id]);
         return response()->json(['ok' => true, 'id' => $visit->id]);
@@ -317,8 +354,14 @@ class TmgdController extends Controller
         $values = $request->validate([
             'visited_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'edevlet_notified_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:visited_at', 'before_or_equal:today'],
+            'edevlet_notified' => ['sometimes', 'boolean'],
             'visit_note' => ['nullable', 'string', 'max:1000'],
         ]);
+        if (array_key_exists('edevlet_notified', $values)) {
+            $values['edevlet_notified_at'] = $values['edevlet_notified']
+                ? ($visit->edevlet_notified_at?->format('Y-m-d') ?? now('Europe/Istanbul')->toDateString()) : null;
+            unset($values['edevlet_notified']);
+        }
         if ($this->isPreviousMonthVisit($visit) || $this->isPreviousMonthDate($values['visited_at'])) {
             $this->createVisitChangeRequest($request, $visit, 'update', $values);
             return response()->json(['ok' => true, 'approval_required' => true]);
@@ -617,6 +660,7 @@ class TmgdController extends Controller
         if ($status === 'confirmed' && $visit->confirmation_date && CarbonImmutable::parse($visit->confirmation_date)->gt($due)) $status = 'late_confirmed';
         return ['id' => $visit->id, 'visited_at' => $visit->visited_at?->format('Y-m-d'), 'confirmation_due' => $due->format('Y-m-d'),
             'edevlet_notified_at' => $visit->edevlet_notified_at?->format('Y-m-d'),
+            'edevlet_notified' => (bool) $visit->edevlet_notified_at,
             'edevlet_due' => CarbonImmutable::parse($visit->visited_at)->addDays(15)->format('Y-m-d'),
             'confirmation_status' => $status, 'confirmation_date' => $visit->confirmation_date?->format('Y-m-d'),
             'confirming_contact' => $visit->confirming_contact, 'confirmation_note' => $visit->confirmation_note,

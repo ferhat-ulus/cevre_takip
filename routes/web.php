@@ -144,6 +144,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
 
     Route::middleware([EnsureTmgdModuleSelected::class, 'module.access:tmgd'])->group(function () {
         Route::get('/tmgd-takip', [TmgdController::class, 'index'])->name('tmgd.index');
+        Route::get('/tmgd-takip/takvim', [TmgdController::class, 'calendar'])->name('tmgd.calendar');
         Route::get('/tmgd-takip/rapor.pdf', [TmgdController::class, 'report'])->name('tmgd.report');
         Route::get('/tmgd-takip/gorsel-rapor', [TmgdController::class, 'visualReport'])->name('tmgd.visual-report');
         Route::post('/api/tmgd/tesisler', [TmgdController::class, 'storeFacility'])->middleware('module.write:tmgd');
