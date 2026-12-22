@@ -64,7 +64,7 @@ const node = computed(() => nodes[currentNode.value] || null);
 const currentLabel = computed(() => node.value?.title || 'Başlangıç');
 const stepNumber = computed(() => history.value.length + 1);
 const scopeChoice = ref('');
-const pathItems = computed(() => [...history.value, currentNode.value].map((id) => ({ id, label: nodes[id]?.title || '' })).filter((item) => item.label));
+const pathItems = computed(() => [...history.value.map((item) => item.id), currentNode.value].map((id) => ({ id, label: nodes[id]?.title || '' })).filter((item) => item.label));
 
 function start(key) {
     selectedRoute.value = key;
@@ -74,7 +74,7 @@ function start(key) {
 }
 function move(to) {
     if (!to) return;
-    history.value.push(currentNode.value);
+    history.value.push({ id: currentNode.value, scopeChoice: scopeChoice.value });
     currentNode.value = to;
 }
 function answer(choice) {
@@ -87,7 +87,9 @@ function chooseScope(scope) {
 }
 function back() {
     if (!history.value.length) { selectedRoute.value = ''; currentNode.value = ''; return; }
-    currentNode.value = history.value.pop();
+    const previous = history.value.pop();
+    currentNode.value = previous.id;
+    scopeChoice.value = previous.scopeChoice;
 }
 function restart() { selectedRoute.value = ''; currentNode.value = ''; history.value = []; scopeChoice.value = ''; }
 function printGuide() { window.print(); }
@@ -98,7 +100,7 @@ function printGuide() { window.print(); }
     <div class="space-y-4">
         <header class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
             <div><h1 class="text-xl font-extrabold text-slate-900 dark:text-white">Çevre İzin ve Lisans Yol Haritası</h1><p class="mt-1 max-w-3xl text-xs text-slate-500 dark:text-slate-400">Genel süreç şeması. Firma/kişi bilgisi girilmez, kayıt oluşturulmaz ve yanıtlar kaydedilmez.</p></div>
-            <div class="flex gap-2"><button v-if="route" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800" @click="printGuide">Yazdır / PDF</button><button v-if="route" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800" @click="restart">Baştan başla</button></div>
+            <div class="flex gap-2"><button v-if="route" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800" @click="printGuide">Yazdır / PDF</button><button v-if="route" class="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-500/10" @click="restart">Sıfırla</button></div>
         </header>
 
         <section v-if="!route" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
@@ -117,9 +119,9 @@ function printGuide() { window.print(); }
                     <h2 class="mt-2 text-xl font-extrabold text-slate-900 dark:text-white">{{ node.title }}</h2><p class="mt-2 max-w-4xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">{{ node.text }}</p>
                     <div v-if="node.type === 'question'" class="mt-6 grid gap-3 sm:grid-cols-2"><button class="rounded-xl border-2 border-emerald-300 bg-emerald-50 px-5 py-4 text-left transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20" @click="answer('yes')"><span class="block text-lg font-extrabold text-emerald-800 dark:text-emerald-300">Evet</span><span class="mt-1 block text-xs text-emerald-800/70 dark:text-emerald-200/70">Evet kolundaki aşamaya ilerle</span></button><button class="rounded-xl border-2 border-amber-300 bg-amber-50 px-5 py-4 text-left transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:hover:bg-amber-500/20" @click="answer('no')"><span class="block text-lg font-extrabold text-amber-800 dark:text-amber-300">Hayır</span><span class="mt-1 block text-xs text-amber-800/70 dark:text-amber-200/70">Hayır kolundaki aşamaya ilerle</span></button></div>
                     <div v-else-if="node.type === 'choice'" class="mt-6 grid gap-3 sm:grid-cols-2"><button v-for="option in node.options" :key="option.value" class="rounded-xl border-2 border-indigo-200 bg-indigo-50 px-5 py-4 text-left font-extrabold text-indigo-900 hover:border-indigo-400 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200" @click="chooseScope(option.value)">{{ option.label }} kapsamında</button></div>
-                    <div v-else-if="node.type === 'info'" class="mt-5"><ul v-if="node.items?.length" class="space-y-2 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/70"><li v-for="item in node.items" :key="item" class="flex gap-2 text-sm text-slate-700 dark:text-slate-200"><span class="mt-0.5 text-indigo-600">•</span><span>{{ item }}</span></li></ul><div v-if="node.next" class="mt-4 flex flex-wrap gap-2"><button class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700" @click="move(node.next)">{{ node.nextLabel || 'Sonraki aşama' }} →</button><button class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold dark:border-slate-600" @click="back">← Önceki adım</button></div><div v-else-if="node.finish" class="mt-4 flex flex-wrap gap-2"><button class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold dark:border-slate-600" @click="back">← Önceki adım</button><button class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white" @click="restart">Başka bir akış seç</button></div></div>
+                    <div v-else-if="node.type === 'info'" class="mt-5"><ul v-if="node.items?.length" class="space-y-2 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/70"><li v-for="item in node.items" :key="item" class="flex gap-2 text-sm text-slate-700 dark:text-slate-200"><span class="mt-0.5 text-indigo-600">•</span><span>{{ item }}</span></li></ul><div v-if="node.next" class="mt-4"><button class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700" @click="move(node.next)">{{ node.nextLabel || 'Sonraki aşama' }} →</button></div><div v-else-if="node.finish" class="mt-4"><button class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white" @click="restart">Başka bir akış seç</button></div></div>
                     <div v-else-if="node.type === 'route-choice'" class="mt-5 grid gap-2 sm:grid-cols-3"><button class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-left text-sm font-bold text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200" @click="start('renewal')">Yenileme akışını aç →</button><button class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-left text-sm font-bold text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200" @click="start('change')">Değişiklik akışını aç →</button><button class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-left text-sm font-bold text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200" @click="start('title')">Unvan/VKN güncellemesini aç →</button></div>
-                    <div v-if="node.type === 'question' && history.length" class="mt-4"><button class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold dark:border-slate-600" @click="back">← Önceki adım</button></div>
+                    <div v-if="history.length" class="mt-5 border-t border-slate-200 pt-3 dark:border-slate-700"><button class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800" @click="back">← Önceki adıma dön</button></div>
                     <div class="mt-6 border-t border-slate-200 pt-3 text-[11px] text-slate-500 dark:border-slate-700">Bu akış genel bilgilendirme içindir. Tesis özelindeki kapsam ve güncel mevzuat hükümleri başvuru öncesinde ayrıca değerlendirilmelidir.</div>
                 </main>
                 <aside class="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-[#1e293b]"><h3 class="font-bold text-slate-900 dark:text-white">İzlenen yol</h3><p class="mt-1 text-[11px] text-slate-500">Yanıtlarınız yalnızca bu ekranda geçici olarak kullanılır.</p><ol class="mt-4 space-y-3"><li v-for="(item, index) in pathItems" :key="`${item.id}-${index}`" class="relative flex gap-2 text-xs"><span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200">{{ index + 1 }}</span><span class="pt-0.5 text-slate-700 dark:text-slate-300">{{ item.label }}</span></li></ol><div class="mt-5 rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600 dark:bg-slate-800 dark:text-slate-300"><b>Hesaplanan önemli tarihler</b><ul class="mt-1 list-inside list-disc"><li>Yenileme başvurusu: belge bitişinden en az 180 gün önce.</li><li>Uygunluk yazısı başvurusu: yenileme başvuru tarihinden en az 2 ay önce.</li><li>GFB sonrası nihai başvuru: 180 gün içinde; belge alma süresi 1 yıl.</li><li>Unvan/VKN güncellemesi: 90 takvim günü.</li></ul></div></aside>
