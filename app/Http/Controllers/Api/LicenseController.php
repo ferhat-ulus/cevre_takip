@@ -88,7 +88,7 @@ class LicenseController extends Controller
                 'permitScopeGroup' => $permitScopeGroup,
                 'hasPermitDocument' => filled($permitDocumentDate),
                 'permitDocumentDate' => $permitDocumentDate,
-                'permitDocumentType' => $isGfb ? 'GFB' : 'Belge',
+                'permitDocumentType' => $isGfb ? 'gfb' : 'permit',
                 'permitStatusGroup' => ($izin['state'] ?? null) === 'muaf' ? 'outside' : 'not-outside',
                 'permitTopics' => $topicLabels(is_array($profile['permitTopicKeys'] ?? null) ? $profile['permitTopicKeys'] : [], $permitLabels),
                 'licenseTopics' => $topicLabels(is_array($profile['licenseTopicKeys'] ?? null) ? $profile['licenseTopicKeys'] : [], $licenseLabels),

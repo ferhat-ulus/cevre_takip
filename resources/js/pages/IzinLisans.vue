@@ -13,6 +13,7 @@ const search = ref('');
 const selectedConsultant = ref('all');
 const selectedState = ref('all'); 
 const selectedPermitGroup = ref('all');
+const selectedPermitDocumentType = ref('all');
 const expandedTopics = ref({});
 const overdueCount = computed(() => props.firms.filter(firm => ['missing', 'overdue'].includes(firm.overallState)).length);
 const permitGroups = [
@@ -50,6 +51,9 @@ const filteredFirms = computed(() => {
             f.hasPermitDocument === group.hasDocument &&
             (!group.permitStatus || f.permitStatusGroup === group.permitStatus)
         );
+    }
+    if (selectedPermitDocumentType.value !== 'all') {
+        result = result.filter(f => f.permitDocumentType === selectedPermitDocumentType.value);
     }
     if (selectedState.value === 'overdue') result = result.filter(f => ['missing', 'overdue'].includes(f.overallState));
     else if (selectedState.value !== 'all') result = result.filter(f => f.overallState === selectedState.value);
@@ -114,6 +118,11 @@ const formatDate = (dateString) => {
                         <option v-for="c in consultants" :key="c.id" :value="String(c.id)" class="dark:bg-gray-800">{{ c.name }}</option>
                     </select>
                 </div>
+                <select v-model="selectedPermitDocumentType" @change="resetPage" aria-label="Belge türüne göre filtrele" class="w-full sm:w-auto rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
+                    <option value="all">Tüm belge türleri</option>
+                    <option value="gfb">GFB</option>
+                    <option value="permit">Çevre İzin/Lisans</option>
+                </select>
                 <div class="relative w-full sm:w-64">
                     <svg class="w-4 h-4 absolute left-3 top-2.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                     <input v-model="search" @input="resetPage" type="text" placeholder="Tesis, danışman veya sektör ara..." class="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition">
@@ -155,7 +164,7 @@ const formatDate = (dateString) => {
                                 <div class="mt-1 text-[9px] text-slate-500">{{ firm.sector }}</div>
                                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                                     <span class="rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">{{ scopeLabel(firm.permitScope) }}</span>
-                                    <span :class="['rounded-full border px-1.5 py-0.5 text-[9px] font-bold', firm.hasPermitDocument ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300']">{{ firm.hasPermitDocument ? `${firm.permitDocumentType || 'Belge'} var${firm.permitDocumentDate ? ` · ${formatDate(firm.permitDocumentDate)}` : ''}` : 'Belge yok' }}</span>
+                                    <span :class="['rounded-full border px-1.5 py-0.5 text-[9px] font-bold', firm.hasPermitDocument ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300']">{{ firm.hasPermitDocument ? `${firm.permitDocumentType === 'gfb' ? 'GFB' : 'Çevre İzin/Lisans'} var${firm.permitDocumentDate ? ` · ${formatDate(firm.permitDocumentDate)}` : ''}` : (firm.permitDocumentType === 'gfb' ? 'GFB tarihi yok' : 'Belge yok') }}</span>
                                     <button v-if="firm.permitTopics?.length || firm.licenseTopics?.length" type="button" class="rounded px-1 py-0.5 text-[9px] font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700" :aria-expanded="Boolean(expandedTopics[firm.id])" @click="toggleTopics(firm.id)">
                                         Konular {{ (firm.permitTopics?.length || 0) + (firm.licenseTopics?.length || 0) }} {{ expandedTopics[firm.id] ? '▴' : '▾' }}
                                     </button>
