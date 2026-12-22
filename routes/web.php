@@ -261,13 +261,6 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::get('/fatura-bilgileri', [EnvironmentInvoiceController::class, 'index'])->name('invoices.environment.index');
     Route::get('/izin-lisans', [LicenseController::class, 'index'])->name('licenses.index');
     Route::get('/izin-yol-haritasi', [EnvironmentPermitRoadmapController::class, 'index'])->name('permit-roadmap.index');
-    Route::get('/izin-yol-haritasi/{process}/rapor.pdf', [EnvironmentPermitRoadmapController::class, 'report'])->whereNumber('process')->name('permit-roadmap.report');
-    Route::get('/izin-yol-haritasi/{process}', [EnvironmentPermitRoadmapController::class, 'show'])->whereNumber('process')->name('permit-roadmap.show');
-    Route::post('/api/izin-yol-haritasi', [EnvironmentPermitRoadmapController::class, 'store'])->middleware('module.write:environment')->name('permit-roadmap.store');
-    Route::put('/api/izin-yol-haritasi/{process}', [EnvironmentPermitRoadmapController::class, 'update'])->whereNumber('process')->middleware('module.write:environment')->name('permit-roadmap.update');
-    Route::put('/api/izin-yol-haritasi/adimlar/{step}', [EnvironmentPermitRoadmapController::class, 'updateStep'])->whereNumber('step')->middleware('module.write:environment')->name('permit-roadmap.steps.update');
-    Route::post('/api/izin-yol-haritasi/adimlar/{step}/belge', [EnvironmentPermitRoadmapController::class, 'upload'])->whereNumber('step')->middleware('module.write:environment')->name('permit-roadmap.documents.upload');
-    Route::get('/izin-yol-haritasi/belge/{document}', [EnvironmentPermitRoadmapController::class, 'download'])->whereNumber('document')->name('permit-roadmap.documents.download');
     Route::get('/emisyon', [EmissionController::class, 'index'])->name('emissions.index');
     Route::get('/ziyaret-takvimi', [VisitController::class, 'index'])->name('visits.index'); 
     
