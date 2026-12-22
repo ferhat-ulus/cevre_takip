@@ -58,7 +58,10 @@ class LicenseController extends Controller
             // Belge varlığı ise durum etiketinden bağımsız olarak girilmiş tarihle belirlenir;
             // böylece Ek-2 kapsamındaki fakat izin durumu "muaf/kapsam dışı" olan tesis
             // Ek-2 sayacında kalır ve tarihi varsa belge var sayılır.
-            $permitDocumentDate = $permitItem['d'] ?? null;
+            $isGfb = ($profile['izinBelgeTuru'] ?? 'izin') === 'gfb';
+            $permitDocumentDate = $isGfb
+                ? ($profile['gfbTarihi'] ?? null)
+                : ($permitItem['d'] ?? null);
             $topicLabels = static fn (array $keys, $labels): array => array_values(array_map(
                 static fn ($key) => $labels->get($key, $key),
                 array_filter($keys, 'is_string'),
@@ -85,6 +88,7 @@ class LicenseController extends Controller
                 'permitScopeGroup' => $permitScopeGroup,
                 'hasPermitDocument' => filled($permitDocumentDate),
                 'permitDocumentDate' => $permitDocumentDate,
+                'permitDocumentType' => $isGfb ? 'GFB' : 'Belge',
                 'permitStatusGroup' => ($izin['state'] ?? null) === 'muaf' ? 'outside' : 'not-outside',
                 'permitTopics' => $topicLabels(is_array($profile['permitTopicKeys'] ?? null) ? $profile['permitTopicKeys'] : [], $permitLabels),
                 'licenseTopics' => $topicLabels(is_array($profile['licenseTopicKeys'] ?? null) ? $profile['licenseTopicKeys'] : [], $licenseLabels),
