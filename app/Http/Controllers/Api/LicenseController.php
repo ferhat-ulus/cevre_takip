@@ -54,10 +54,11 @@ class LicenseController extends Controller
                 'KAPSAMDIŞI' => 'outside',
                 default => null,
             };
-            $permitDocumentDate = ($permitItem['s'] ?? null) === 'tarih' ? ($permitItem['d'] ?? null) : null;
-            if ($permitScopeGroup === 'outside' && ($permitItem['s'] ?? null) === 'muaf') {
-                $permitDocumentDate = $permitItem['d'] ?? null;
-            }
+            // Kapsam grubu (Ek-1/Ek-2/Kapsam dışı) profil seçiminden gelir.
+            // Belge varlığı ise durum etiketinden bağımsız olarak girilmiş tarihle belirlenir;
+            // böylece Ek-2 kapsamındaki fakat izin durumu "muaf/kapsam dışı" olan tesis
+            // Ek-2 sayacında kalır ve tarihi varsa belge var sayılır.
+            $permitDocumentDate = $permitItem['d'] ?? null;
             $topicLabels = static fn (array $keys, $labels): array => array_values(array_map(
                 static fn ($key) => $labels->get($key, $key),
                 array_filter($keys, 'is_string'),
