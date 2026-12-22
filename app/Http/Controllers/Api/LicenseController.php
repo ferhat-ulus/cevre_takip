@@ -47,6 +47,17 @@ class LicenseController extends Controller
             $izin = $ev['izin'] ?? [];
             $ilUygunluk = $ev['ilUygunluk'] ?? [];
             $profile = $firmData['profile'] ?? [];
+            $permitItem = $firmData['items']['izin'] ?? [];
+            $permitScopeGroup = match ($profile['izinKonusu'] ?? null) {
+                'İZİN EK-1' => 'ek1',
+                'İZİN EK-2' => 'ek2',
+                'KAPSAMDIŞI' => 'outside',
+                default => null,
+            };
+            $permitDocumentDate = ($permitItem['s'] ?? null) === 'tarih' ? ($permitItem['d'] ?? null) : null;
+            if ($permitScopeGroup === 'outside' && ($permitItem['s'] ?? null) === 'muaf') {
+                $permitDocumentDate = $permitItem['d'] ?? null;
+            }
             $topicLabels = static fn (array $keys, $labels): array => array_values(array_map(
                 static fn ($key) => $labels->get($key, $key),
                 array_filter($keys, 'is_string'),
@@ -70,6 +81,9 @@ class LicenseController extends Controller
                 'sector' => $firmData['sector'] ?? '-',
                 'note' => $firmData['note'] ?? '',
                 'permitScope' => $profile['izinKonusu'] ?? '',
+                'permitScopeGroup' => $permitScopeGroup,
+                'hasPermitDocument' => filled($permitDocumentDate),
+                'permitDocumentDate' => $permitDocumentDate,
                 'permitTopics' => $topicLabels(is_array($profile['permitTopicKeys'] ?? null) ? $profile['permitTopicKeys'] : [], $permitLabels),
                 'licenseTopics' => $topicLabels(is_array($profile['licenseTopicKeys'] ?? null) ? $profile['licenseTopicKeys'] : [], $licenseLabels),
                 'izin' => $izin,

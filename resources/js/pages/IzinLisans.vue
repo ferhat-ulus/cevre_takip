@@ -12,8 +12,23 @@ const props = defineProps({
 const search = ref('');
 const selectedConsultant = ref('all');
 const selectedState = ref('all'); 
+const selectedPermitGroup = ref('all');
 const expandedTopics = ref({});
 const overdueCount = computed(() => props.firms.filter(firm => ['missing', 'overdue'].includes(firm.overallState)).length);
+const permitGroups = [
+    { key: 'ek1-document', scope: 'ek1', hasDocument: true, label: 'Ek-1 · Belgesi olan' },
+    { key: 'ek2-document', scope: 'ek2', hasDocument: true, label: 'Ek-2 · Belgesi olan' },
+    { key: 'outside-document', scope: 'outside', hasDocument: true, label: 'Kapsam dışı · Belgesi olan' },
+    { key: 'ek1-no-document', scope: 'ek1', hasDocument: false, label: 'Ek-1 · Belgesi olmayan' },
+    { key: 'ek2-no-document', scope: 'ek2', hasDocument: false, label: 'Ek-2 · Belgesi olmayan' },
+    { key: 'outside-no-document', scope: 'outside', hasDocument: false, label: 'Kapsam dışı · Belgesi olmayan' },
+];
+const permitGroupCounts = computed(() => {
+    const firms = selectedConsultant.value === 'all'
+        ? props.firms
+        : props.firms.filter(firm => String(firm.consultant_user_id || '') === selectedConsultant.value);
+    return Object.fromEntries(permitGroups.map(group => [group.key, firms.filter(firm => firm.permitScopeGroup === group.scope && firm.hasPermitDocument === group.hasDocument).length]));
+});
 const toggleTopics = id => { expandedTopics.value[id] = !expandedTopics.value[id]; };
 const scopeLabel = value => ({ 'İZİN EK-1': 'Ek-1', 'İZİN EK-2': 'Ek-2', 'KAPSAMDIŞI': 'Kapsam dışı' }[value] || 'Ek kapsam seçilmemiş');
 
@@ -23,6 +38,10 @@ const itemsPerPage = ref(20);
 const filteredFirms = computed(() => {
     let result = props.firms;
     if (selectedConsultant.value !== 'all') result = result.filter(f => String(f.consultant_user_id || '') === selectedConsultant.value);
+    if (selectedPermitGroup.value !== 'all') {
+        const group = permitGroups.find(item => item.key === selectedPermitGroup.value);
+        if (group) result = result.filter(f => f.permitScopeGroup === group.scope && f.hasPermitDocument === group.hasDocument);
+    }
     if (selectedState.value === 'overdue') result = result.filter(f => ['missing', 'overdue'].includes(f.overallState));
     else if (selectedState.value !== 'all') result = result.filter(f => f.overallState === selectedState.value);
     if (search.value) {
@@ -100,6 +119,14 @@ const formatDate = (dateString) => {
             <button @click="selectedState = 'soon'; resetPage()" :class="['px-4 py-2 rounded-lg text-sm font-semibold transition border', selectedState === 'soon' ? 'bg-amber-500 text-white border-amber-500 shadow-md' : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800']">🟡 Yaklaşan (90 Gün)</button>
         </div>
 
+        <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold text-slate-900 dark:text-white">Ek kapsamı ve izin belgesi dağılımı</h2><p class="text-[11px] text-slate-500 dark:text-slate-400">Belge var: çevre izin kaydında tarih bulunuyor. Sayıya dokunarak tesisleri doğrulayın.</p></div><button v-if="selectedPermitGroup !== 'all'" class="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-600" @click="selectedPermitGroup = 'all'; resetPage()">Seçimi temizle</button></div>
+            <div class="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+                <button v-for="group in permitGroups" :key="group.key" type="button" :aria-pressed="selectedPermitGroup === group.key" :class="['rounded-lg border p-2.5 text-left transition', selectedPermitGroup === group.key ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-400 dark:bg-indigo-500/15' : 'border-slate-200 bg-slate-50 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:border-indigo-500']" @click="selectedPermitGroup = selectedPermitGroup === group.key ? 'all' : group.key; resetPage()"><span class="block text-[10px] font-semibold leading-snug text-slate-600 dark:text-slate-300">{{ group.label }}</span><span class="mt-1 block text-xl font-extrabold text-slate-900 dark:text-white">{{ permitGroupCounts[group.key] || 0 }}</span></button>
+            </div>
+            <p v-if="selectedPermitGroup !== 'all'" class="mt-2 text-xs text-indigo-700 dark:text-indigo-300">{{ permitGroups.find(group => group.key === selectedPermitGroup)?.label }} listesi · {{ filteredFirms.length }} tesis</p>
+        </section>
+
         <div class="bg-white dark:bg-[#1e293b] rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col">
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
@@ -119,6 +146,7 @@ const formatDate = (dateString) => {
                                 <div class="mt-1 text-[9px] text-slate-500">{{ firm.sector }}</div>
                                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                                     <span class="rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">{{ scopeLabel(firm.permitScope) }}</span>
+                                    <span :class="['rounded-full border px-1.5 py-0.5 text-[9px] font-bold', firm.hasPermitDocument ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300']">{{ firm.hasPermitDocument ? `Belge var${firm.permitDocumentDate ? ` · ${formatDate(firm.permitDocumentDate)}` : ''}` : 'Belge yok' }}</span>
                                     <button v-if="firm.permitTopics?.length || firm.licenseTopics?.length" type="button" class="rounded px-1 py-0.5 text-[9px] font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700" :aria-expanded="Boolean(expandedTopics[firm.id])" @click="toggleTopics(firm.id)">
                                         Konular {{ (firm.permitTopics?.length || 0) + (firm.licenseTopics?.length || 0) }} {{ expandedTopics[firm.id] ? '▴' : '▾' }}
                                     </button>
