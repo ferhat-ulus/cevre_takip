@@ -17,7 +17,9 @@ const expandedTopics = ref({});
 const overdueCount = computed(() => props.firms.filter(firm => ['missing', 'overdue'].includes(firm.overallState)).length);
 const permitGroups = [
     { key: 'ek1-document', scope: 'ek1', hasDocument: true, label: 'Ek-1 · Belgesi olan' },
-    { key: 'ek2-document', scope: 'ek2', hasDocument: true, label: 'Ek-2 · Belgesi olan' },
+    { key: 'ek2-document', scope: 'ek2', hasDocument: true, label: 'Ek-2 · Belgesi olan toplam' },
+    { key: 'ek2-document-permit-outside', scope: 'ek2', hasDocument: true, permitStatus: 'outside', label: 'Ek-2 · İzin durumu kapsam dışı' },
+    { key: 'ek2-document-permit-not-outside', scope: 'ek2', hasDocument: true, permitStatus: 'not-outside', label: 'Ek-2 · İzin durumu kapsam dışı olmayan' },
     { key: 'outside-document', scope: 'outside', hasDocument: true, label: 'Kapsam dışı · Belgesi olan' },
     { key: 'ek1-no-document', scope: 'ek1', hasDocument: false, label: 'Ek-1 · Belgesi olmayan' },
     { key: 'ek2-no-document', scope: 'ek2', hasDocument: false, label: 'Ek-2 · Belgesi olmayan' },
@@ -27,7 +29,11 @@ const permitGroupCounts = computed(() => {
     const firms = selectedConsultant.value === 'all'
         ? props.firms
         : props.firms.filter(firm => String(firm.consultant_user_id || '') === selectedConsultant.value);
-    return Object.fromEntries(permitGroups.map(group => [group.key, firms.filter(firm => firm.permitScopeGroup === group.scope && firm.hasPermitDocument === group.hasDocument).length]));
+    return Object.fromEntries(permitGroups.map(group => [group.key, firms.filter(firm =>
+        firm.permitScopeGroup === group.scope &&
+        firm.hasPermitDocument === group.hasDocument &&
+        (!group.permitStatus || firm.permitStatusGroup === group.permitStatus)
+    ).length]));
 });
 const toggleTopics = id => { expandedTopics.value[id] = !expandedTopics.value[id]; };
 const scopeLabel = value => ({ 'İZİN EK-1': 'Ek-1', 'İZİN EK-2': 'Ek-2', 'KAPSAMDIŞI': 'Kapsam dışı' }[value] || 'Ek kapsam seçilmemiş');
@@ -40,7 +46,11 @@ const filteredFirms = computed(() => {
     if (selectedConsultant.value !== 'all') result = result.filter(f => String(f.consultant_user_id || '') === selectedConsultant.value);
     if (selectedPermitGroup.value !== 'all') {
         const group = permitGroups.find(item => item.key === selectedPermitGroup.value);
-        if (group) result = result.filter(f => f.permitScopeGroup === group.scope && f.hasPermitDocument === group.hasDocument);
+        if (group) result = result.filter(f =>
+            f.permitScopeGroup === group.scope &&
+            f.hasPermitDocument === group.hasDocument &&
+            (!group.permitStatus || f.permitStatusGroup === group.permitStatus)
+        );
     }
     if (selectedState.value === 'overdue') result = result.filter(f => ['missing', 'overdue'].includes(f.overallState));
     else if (selectedState.value !== 'all') result = result.filter(f => f.overallState === selectedState.value);
@@ -121,7 +131,7 @@ const formatDate = (dateString) => {
 
         <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold text-slate-900 dark:text-white">Ek kapsamı ve izin belgesi dağılımı</h2><p class="text-[11px] text-slate-500 dark:text-slate-400">Belge var: çevre izin kaydında tarih bulunuyor. Sayıya dokunarak tesisleri doğrulayın.</p></div><button v-if="selectedPermitGroup !== 'all'" class="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-600" @click="selectedPermitGroup = 'all'; resetPage()">Seçimi temizle</button></div>
-            <div class="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
                 <button v-for="group in permitGroups" :key="group.key" type="button" :aria-pressed="selectedPermitGroup === group.key" :class="['rounded-lg border p-2.5 text-left transition', selectedPermitGroup === group.key ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-400 dark:bg-indigo-500/15' : 'border-slate-200 bg-slate-50 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:border-indigo-500']" @click="selectedPermitGroup = selectedPermitGroup === group.key ? 'all' : group.key; resetPage()"><span class="block text-[10px] font-semibold leading-snug text-slate-600 dark:text-slate-300">{{ group.label }}</span><span class="mt-1 block text-xl font-extrabold text-slate-900 dark:text-white">{{ permitGroupCounts[group.key] || 0 }}</span></button>
             </div>
             <p v-if="selectedPermitGroup !== 'all'" class="mt-2 text-xs text-indigo-700 dark:text-indigo-300">{{ permitGroups.find(group => group.key === selectedPermitGroup)?.label }} listesi · {{ filteredFirms.length }} tesis</p>
