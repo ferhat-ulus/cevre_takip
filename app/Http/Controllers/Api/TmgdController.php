@@ -133,6 +133,11 @@ class TmgdController extends Controller
             'name' => ['required', 'string', 'max:255'], 'address' => ['nullable', 'string', 'max:2000'],
             'contact_name' => ['nullable', 'string', 'max:255'], 'contact_phone' => ['nullable', 'string', 'max:40'],
             'contact_email' => ['nullable', 'email', 'max:255'], 'contact_note' => ['nullable', 'string', 'max:500'],
+            'additional_contacts' => ['nullable', 'array', 'max:20'],
+            'additional_contacts.*.name' => ['nullable', 'string', 'max:255'],
+            'additional_contacts.*.phone' => ['nullable', 'string', 'max:40'],
+            'additional_contacts.*.email' => ['nullable', 'email', 'max:255'],
+            'additional_contacts.*.note' => ['nullable', 'string', 'max:500'],
             'consultant_user_id' => ['required', 'integer', 'exists:users,id'],
             'contract_date' => ['nullable', 'date_format:Y-m-d'], 'started_at' => ['nullable', 'date_format:Y-m-d'],
         ]);
@@ -175,7 +180,16 @@ class TmgdController extends Controller
         $values = $request->validate([
             'contact_name' => ['nullable', 'string', 'max:255'], 'contact_phone' => ['nullable', 'string', 'max:40'],
             'contact_email' => ['nullable', 'email', 'max:255'], 'contact_note' => ['nullable', 'string', 'max:500'],
+            'additional_contacts' => ['nullable', 'array', 'max:20'],
+            'additional_contacts.*.name' => ['nullable', 'string', 'max:255'],
+            'additional_contacts.*.phone' => ['nullable', 'string', 'max:40'],
+            'additional_contacts.*.email' => ['nullable', 'email', 'max:255'],
+            'additional_contacts.*.note' => ['nullable', 'string', 'max:500'],
         ]);
+        $values['additional_contacts'] = collect($values['additional_contacts'] ?? [])
+            ->map(fn (array $contact) => array_map(fn ($value) => is_string($value) ? trim($value) : $value, $contact))
+            ->filter(fn (array $contact) => collect($contact)->contains(fn ($value) => filled($value)))
+            ->values()->all();
         $facility->update($values);
         return response()->json(['ok' => true]);
     }
@@ -250,6 +264,7 @@ class TmgdController extends Controller
             'facility' => ['id' => $facility->id, 'name' => $facility->name, 'address' => $facility->address,
                 'contact_name' => $facility->contact_name, 'contact_phone' => $facility->contact_phone,
                 'contact_email' => $facility->contact_email, 'contact_note' => $facility->contact_note,
+                'additional_contacts' => $facility->additional_contacts ?? [],
                 'consultant' => $facility->consultant?->name, 'consultant_user_id' => $facility->consultant_user_id,
                 'contract_date' => $facility->contract_date?->format('Y-m-d'), 'started_at' => $facility->started_at?->format('Y-m-d'),
                 'ended_at' => $facility->ended_at?->format('Y-m-d'), 'status' => $facility->status],
