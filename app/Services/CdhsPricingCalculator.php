@@ -4,9 +4,11 @@ namespace App\Services;
 
 class CdhsPricingCalculator
 {
-    public function setup(): array
+    public function setup(?int $year = null): array
     {
         $catalog = config('environment_permit_catalog');
+        $rates = config('cdhs_pricing.net_monthly_minimum_wage_by_year', []);
+        $year ??= (int) now()->format('Y');
         $mapTopics = static fn (array $topics): array => array_values(array_map(static function (array $topic): array {
             $fees = [];
             foreach ($topic['fees'] ?? [] as $scope => $fee) {
@@ -17,8 +19,8 @@ class CdhsPricingCalculator
         }, $topics));
 
         return [
-            'year' => (int) config('cdhs_pricing.year'),
-            'net_monthly_minimum_wage' => (float) config('cdhs_pricing.net_monthly_minimum_wage'),
+            'year' => $year,
+            'net_monthly_minimum_wage' => isset($rates[$year]) ? (float) $rates[$year] : null,
             'base_percentages' => config('cdhs_pricing.base_percentages'),
             'topic_fee_percent' => (float) config('cdhs_pricing.topic_fee_percent'),
             'fee_catalog_year' => (int) ($catalog['year'] ?? 0),
@@ -27,10 +29,14 @@ class CdhsPricingCalculator
         ];
     }
 
-    public function calculate(string $scope, array $permitTopicKeys, array $licenseTopicKeys): array
+    public function calculate(string $scope, array $permitTopicKeys, array $licenseTopicKeys, ?int $year = null): array
     {
-        $setup = $this->setup();
+        $setup = $this->setup($year);
         $percentage = (float) ($setup['base_percentages'][$scope] ?? $setup['base_percentages']['other']);
+        if ($setup['net_monthly_minimum_wage'] === null) {
+            throw new \InvalidArgumentException("{$setup['year']} yılı için net asgari ücret tanımlı değil.");
+        }
+
         $baseAmount = round($setup['net_monthly_minimum_wage'] * $percentage / 100, 2);
         $additions = [];
 

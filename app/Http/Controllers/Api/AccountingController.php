@@ -272,7 +272,7 @@ class AccountingController extends Controller
 
         $topicLabels = collect($catalog['permits'] ?? [])->merge($catalog['licenses'] ?? [])->keyBy('key')->map(fn ($item) => $item['label']);
         $receivableByFirm = $rows->keyBy('firm_id');
-        $pricingSetup = app(\App\Services\CdhsPricingCalculator::class)->setup();
+        $pricingSetup = app(\App\Services\CdhsPricingCalculator::class)->setup((int) substr($period, 0, 4));
         $pricingAvailable = (int) substr($period, 0, 4) === $pricingSetup['year']
             && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
         $cdhsFirms = $firms->map(function (Firm $firm) use ($topicProfiles, $receivableByFirm, $pricingAvailable, $period) {
@@ -574,7 +574,7 @@ class AccountingController extends Controller
             if ($scope === null) {
                 throw ValidationException::withMessages(['firm_id' => 'Muhasebe modülünde ÇDHS ek kapsamı seçilmemiş. Bu tesis için ek kapsam belirlenene kadar fiyat oluşturulamaz.']);
             }
-            $pricingSetup = $calculator->setup();
+            $pricingSetup = $calculator->setup((int) substr($values['period_month'], 0, 4));
             $pricingYearAvailable = (int) substr($values['period_month'], 0, 4) === $pricingSetup['year']
                 && $pricingSetup['year'] === $pricingSetup['fee_catalog_year'];
             if ($pricingYearAvailable) {
@@ -582,6 +582,7 @@ class AccountingController extends Controller
                     $scope,
                     $topics->permit_topic_keys ?? [],
                     $topics->license_topic_keys ?? [],
+                    (int) substr($values['period_month'], 0, 4),
                 )['minimum_net_amount'];
                 $pricingMode = $values['cdhs_pricing_mode'] ?? 'formula';
                 if ($pricingMode === 'formula') {
