@@ -357,15 +357,19 @@ class TmgdController extends Controller
                 $definition = $definitions->get($key);
                 if (!$definition || !is_array($data)) continue;
                 $period = $definition['type'] === 'annual' ? (string) $values['year'] : 'current';
+                $allowedStates = $key === 'security_plan'
+                    ? ['suitable', 'unsuitable', 'exempt']
+                    : ['suitable', 'unsuitable', 'done', 'pending'];
                 $rules = [
-                    'state' => ['nullable', 'in:suitable,unsuitable,done,pending'],
+                    'state' => ['nullable', 'in:'.implode(',', $allowedStates)],
                     'record_date' => ['nullable', 'date'],
                     'approved_at' => ['nullable', 'date'],
                     'note' => ['nullable', 'string', 'max:500'],
                 ];
                 $clean = validator($data, $rules)->validate();
-                if (in_array($definition['type'], ['suitability', 'date', 'training'], true) && !empty($clean['state']) && !in_array($clean['state'], ['suitable', 'unsuitable'], true)) {
-                    throw ValidationException::withMessages(["entries.$key.state" => 'Bu başlık için Uygun veya Uygun değil seçin.']);
+                $allowedSuitabilityStates = $key === 'security_plan' ? ['suitable', 'unsuitable', 'exempt'] : ['suitable', 'unsuitable'];
+                if (in_array($definition['type'], ['suitability', 'date', 'training'], true) && !empty($clean['state']) && !in_array($clean['state'], $allowedSuitabilityStates, true)) {
+                    throw ValidationException::withMessages(["entries.$key.state" => $key === 'security_plan' ? 'Bu başlık için Uygun, Uygun değil veya Muaf seçin.' : 'Bu başlık için Uygun veya Uygun değil seçin.']);
                 }
                 TmgdObligationEntry::updateOrCreate(
                     ['facility_id' => $facility->id, 'obligation_key' => $key, 'period_key' => $period],
@@ -692,7 +696,7 @@ class TmgdController extends Controller
             };
             $items[] = ['label' => $definition['label'], 'state' => $preEngagementYear ? 'Çalışma başlangıç yılından önce'
                 : ($definition['type'] === 'suitability'
-                ? match ($entry?->state) { 'suitable' => 'Uygun', 'unsuitable' => 'Uygun değil', default => 'İşaretlenmedi' }
+                ? match ($entry?->state) { 'suitable' => 'Uygun', 'unsuitable' => 'Uygun değil', 'exempt' => 'Muaf', default => 'İşaretlenmedi' }
                 : ($definition['type'] === 'annual' ? match ($entry?->state) { 'done' => 'Tamamlandı ve onaylandı', 'pending' => 'Tamamlanmadı', default => 'Bilgi girilmedi' } : ($entry?->record_date ? 'Tarih girildi' : 'Bilgi girilmedi'))),
                 'date' => $preEngagementYear ? '—' : ($definition['type'] === 'annual' && $entry?->state === 'done'
                     ? 'Bildirim: '.($entry->record_date?->format('d.m.Y') ?? '—').' · Onay: '.($entry->approved_at?->format('d.m.Y') ?? '—')

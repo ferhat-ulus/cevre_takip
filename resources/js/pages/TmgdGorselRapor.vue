@@ -18,7 +18,7 @@ const visible = computed(() => {
     });
 });
 const dateLabel = value => value ? new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium' }).format(new Date(`${value}T12:00:00`)) : '—';
-const labels = { ok: 'Güncel', suitable: 'Uygun', unsuitable: 'Uygun değil', done: 'Tamamlandı', pending: 'Bekliyor', missing: 'Bilgi yok', not_applicable: 'Çalışma başlangıcından önce', soon: 'Yaklaşıyor', critical: 'Kritik', overdue: 'Gecikmiş', confirmed: 'İşletme onayladı', late_confirmed: 'Geç onaylandı', not_confirmed: 'Onay alınamadı' };
+const labels = { ok: 'Güncel', suitable: 'Uygun', unsuitable: 'Uygun değil', exempt: 'Muaf', done: 'Tamamlandı', pending: 'Bekliyor', missing: 'Bilgi yok', not_applicable: 'Çalışma başlangıcından önce', soon: 'Yaklaşıyor', critical: 'Kritik', overdue: 'Gecikmiş', confirmed: 'İşletme onayladı', late_confirmed: 'Geç onaylandı', not_confirmed: 'Onay alınamadı' };
 const badge = status => ({
     ok: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
     suitable: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
