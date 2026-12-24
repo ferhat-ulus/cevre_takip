@@ -52,6 +52,14 @@ return [
 
     'channels' => [
 
+        'slow_writes' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/slow-writes.log'),
+            'level' => 'warning',
+            'days' => 14,
+            'formatter' => \Monolog\Formatter\JsonFormatter::class,
+        ],
+
         'stack' => [
             'driver' => 'stack',
             'channels' => explode(',', (string) env('LOG_STACK', 'single')),

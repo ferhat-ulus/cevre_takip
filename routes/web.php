@@ -45,6 +45,8 @@ Route::post('/api/logout', [AuthController::class, 'logout'])->name('api.logout'
 
 // SADECE GİRİŞ YAPANLARIN ERİŞEBİLECEĞİ SAYFALAR VE API İŞLEMLERİ
 Route::middleware(['auth', 'session.current'])->group(function () {
+    Route::get('/api/write-status/{id}', [\App\Http\Controllers\WriteStatusController::class, 'show'])->whereUuid('id');
+    Route::get('/yonetim/kayit-sureleri', [\App\Http\Controllers\WriteStatusController::class, 'slowWrites'])->middleware('admin');
     Route::get('/sifre-degistir', function () {
         return Inertia::render('auth/ChangePassword');
     })->name('password.change');

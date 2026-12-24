@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Inertia middleware'ini web grubuna ekliyoruz
         $middleware->web(append: [
+            \App\Http\Middleware\TrackWriteRequests::class,
             \App\Http\Middleware\HandleInertiaRequests::class,
             \Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets::class,
         ]);

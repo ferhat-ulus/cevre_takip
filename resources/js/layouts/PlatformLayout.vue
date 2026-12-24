@@ -116,6 +116,10 @@ const toggleTheme = () => {
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.196-2.04M17 20H7m10 0v-2c0-.653-.125-1.277-.352-1.84M7 20H2v-2a3 3 0 015.196-2.04M7 20v-2c0-.653.125-1.277.352-1.84m0 0a5.002 5.002 0 019.296 0M15 7a3 3 0 11-6 0 3 3 0 011-6 0 3 3 0 010 6" /></svg>
                         <span v-show="!isCollapsed || isMobileMenuOpen" class="truncate">Kullanıcılar ve Erişimler</span>
                     </Link>
+                    <Link href="/yonetim/kayit-sureleri" title="Kayıt Süreleri" :class="['group flex min-h-9 items-center gap-3 rounded-lg px-3 py-1.5 text-[13px] transition-colors', isCollapsed && !isMobileMenuOpen ? 'lg:justify-center lg:px-0' : '', page.url.startsWith('/yonetim/kayit-sureleri') ? 'bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800']" @click="isMobileMenuOpen = false">
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                        <span v-show="!isCollapsed || isMobileMenuOpen" class="truncate">Kayıt Süreleri</span>
+                    </Link>
                 </div>
             </nav>
             <div class="shrink-0 border-t border-slate-100 p-2 dark:border-slate-700/50">

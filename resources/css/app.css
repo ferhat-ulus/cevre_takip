@@ -52,3 +52,19 @@ html:not(.dark) .bg-indigo-50 {
 html:not(.dark) .border-indigo-100 {
     border-color: var(--color-brand-100) !important;
 }
+button[data-write-pending] {
+    position: relative;
+}
+
+button[data-write-pending]::after {
+    content: 'Kaydediliyor…';
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: inherit;
+    background: #4338ca;
+    color: white;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
