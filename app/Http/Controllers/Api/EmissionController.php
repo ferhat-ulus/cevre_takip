@@ -84,6 +84,7 @@ class EmissionController extends Controller
                 'sector' => $firmData['sector'] ?? '-',
                 'note' => $firmData['note'] ?? '',
                 'izneEsasEmisyonOlcumDate' => $permitMeasurementDate,
+                'izneEsasEmisyonOlcumState' => $ev['izneEsasEmisyonOlcum']['state'] ?? 'missing',
                 'emisyonOlcum' => array_merge($emisyonOlcum, [
                     'recordedDate' => $confirmationDate,
                     'basisDate' => $emisyonOlcum['basisDate'] ?? $permitMeasurementDate,

@@ -118,8 +118,8 @@ const formatRecordedDate = (dateString) => dateString ? formatDate(dateString) :
                             <td class="px-4 py-3 text-slate-600 dark:text-slate-400 font-medium">{{ firm.consultant }}</td>
                             <td class="px-4 py-3">
                                 <div class="space-y-1">
-                                    <div><span class="text-[10px] text-slate-500 dark:text-slate-400">Ölçüm: </span><span :class="['text-[11px] font-semibold', firm.izneEsasEmisyonOlcumDate ? 'text-slate-700 dark:text-slate-300' : 'text-red-700 dark:text-red-300']">{{ formatRecordedDate(firm.izneEsasEmisyonOlcumDate) }}</span></div>
-                                    <div><span class="text-[10px] text-slate-500 dark:text-slate-400">Rapor: </span><span :class="['text-[11px] font-semibold', firm.emisyonRapor.recordedDate ? 'text-slate-700 dark:text-slate-300' : 'text-red-700 dark:text-red-300']">{{ formatRecordedDate(firm.emisyonRapor.recordedDate) }}</span></div>
+                                    <div><span class="text-[10px] text-slate-500 dark:text-slate-400">Ölçüm: </span><span :class="['text-[11px] font-semibold', firm.izneEsasEmisyonOlcumState === 'muaf' ? 'text-slate-500 dark:text-slate-400' : firm.izneEsasEmisyonOlcumDate ? 'text-slate-700 dark:text-slate-300' : 'text-red-700 dark:text-red-300']">{{ firm.izneEsasEmisyonOlcumState === 'muaf' ? 'Kapsam Dışı' : formatRecordedDate(firm.izneEsasEmisyonOlcumDate) }}</span></div>
+                                    <div><span class="text-[10px] text-slate-500 dark:text-slate-400">Rapor: </span><span :class="['text-[11px] font-semibold', firm.emisyonRapor.state === 'muaf' ? 'text-slate-500 dark:text-slate-400' : firm.emisyonRapor.recordedDate ? 'text-slate-700 dark:text-slate-300' : 'text-red-700 dark:text-red-300']">{{ firm.emisyonRapor.state === 'muaf' ? 'Kapsam Dışı' : formatRecordedDate(firm.emisyonRapor.recordedDate) }}</span></div>
                                 </div>
                             </td>
                             <td class="px-4 py-3">
@@ -129,13 +129,13 @@ const formatRecordedDate = (dateString) => dateString ? formatDate(dateString) :
                                             <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ölçüm</span>
                                             <span :class="['px-2 py-0.5 rounded-full text-[10px] font-bold border', getStatusColor(firm.emisyonOlcum.state)]">{{ getStatusText(firm.emisyonOlcum.state) }}</span>
                                         </div>
-                                        <div class="mt-1">
+                                        <div v-if="firm.emisyonOlcum.state !== 'muaf'" class="mt-1">
                                             <span class="text-[10px] text-slate-500 dark:text-slate-400">{{ firm.emisyonOlcum.isPermitBasis ? 'Başlangıç: ' : 'Tarih: ' }}</span>
                                             <span :class="['text-[11px] font-semibold', firm.emisyonOlcum.recordedDate || firm.emisyonOlcum.basisDate ? 'text-slate-700 dark:text-slate-300' : 'text-red-700 dark:text-red-300']">
                                                 {{ formatRecordedDate(firm.emisyonOlcum.recordedDate || firm.emisyonOlcum.basisDate) }}
                                             </span>
                                         </div>
-                                        <div v-if="firm.emisyonOlcum.due" class="text-[11px] text-slate-600 dark:text-slate-300">
+                                        <div v-if="firm.emisyonOlcum.state !== 'muaf' && firm.emisyonOlcum.due" class="text-[11px] text-slate-600 dark:text-slate-300">
                                             Sonraki: {{ formatDate(firm.emisyonOlcum.due) }}
                                             <span v-if="firm.emisyonOlcum.days !== null" :class="getDaysColor(firm.emisyonOlcum.days, firm.emisyonOlcum.state)">({{ firm.emisyonOlcum.days }} gün)</span>
                                         </div>
@@ -145,13 +145,13 @@ const formatRecordedDate = (dateString) => dateString ? formatDate(dateString) :
                                             <span class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Rapor</span>
                                             <span :class="['px-2 py-0.5 rounded-full text-[10px] font-bold border', getStatusColor(firm.emisyonTeyitRaporu.state)]">{{ getStatusText(firm.emisyonTeyitRaporu.state) }}</span>
                                         </div>
-                                        <div class="mt-1">
+                                        <div v-if="firm.emisyonTeyitRaporu.state !== 'muaf'" class="mt-1">
                                             <span class="text-[10px] text-slate-500 dark:text-slate-400">{{ firm.emisyonTeyitRaporu.isPermitBasis ? 'Başlangıç: ' : 'Tarih: ' }}</span>
                                             <span :class="['text-[11px] font-semibold', firm.emisyonTeyitRaporu.recordedDate || firm.emisyonTeyitRaporu.basisDate ? 'text-slate-700 dark:text-slate-300' : 'text-red-700 dark:text-red-300']">
                                                 {{ formatRecordedDate(firm.emisyonTeyitRaporu.recordedDate || firm.emisyonTeyitRaporu.basisDate) }}
                                             </span>
                                         </div>
-                                        <div v-if="firm.emisyonTeyitRaporu.due" class="text-[11px] text-slate-600 dark:text-slate-300">
+                                        <div v-if="firm.emisyonTeyitRaporu.state !== 'muaf' && firm.emisyonTeyitRaporu.due" class="text-[11px] text-slate-600 dark:text-slate-300">
                                             Sonraki: {{ formatDate(firm.emisyonTeyitRaporu.due) }}
                                             <span v-if="firm.emisyonTeyitRaporu.days !== null" :class="getDaysColor(firm.emisyonTeyitRaporu.days, firm.emisyonTeyitRaporu.state)">({{ firm.emisyonTeyitRaporu.days }} gün)</span>
                                         </div>
