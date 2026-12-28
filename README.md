@@ -99,6 +99,14 @@ Canlı ortam kurulumu ve dağıtım adımları için [DEPLOYMENT.md](DEPLOYMENT.
 - Önemli kullanıcı değişiklikleri duyuru olarak yayımlanabilir. Duyurular ana sayfada ve ilgili sayfada görünür; ayrıntı açılıp kapatılabilir.
 - Duyurularda yayımlanma tarihi ve kullanıcı duyuruyu onayladıysa onay tarihi gösterilir. Kullanıcı “Okudum, anladım” ile okuduğunu kaydeder.
 
+### Son arayüz ve takip güncellemeleri
+
+- Atık Takip taşıma kayıtları telefonda tam genişlikte kartlarla gösterilir. Tesis adları satıra yayılır, tarih ve kod alanları düzenli yerleşir. Masaüstünde tablo görünümü sürer.
+- “Gerçekleşmedi” işlemi portalın kendi onay penceresini açar. Tesis, tarih ve atık kodu gösterilir; kullanıcı vazgeçebilir veya işlemi onaylayabilir. Kayıt aktif listeden çıkarılarak gerçekleşmedi olarak işaretlenir.
+- Emisyon ekranında kapsam dışı seçilen ölçüm ve rapor alanlarında eksik tarih uyarısı gösterilmez. Veri Yok durumunda uyarı sürer. Teyit alanlarında kapsam dışı için tarih ve sonraki tarih gösterimi gizlenir.
+- TMGD Güvenlik Planı için Uygun, Uygun değil ve Muaf seçenekleri bulunur. Muaf seçimi tesis detayında, görsel raporda ve PDF raporunda gösterilir.
+- Kayıt işlemlerinde bekleme göstergesi ve tekrar gönderim koruması bulunur. 15 saniyeyi aşan işlemlerde durum kontrolü sunulur. Bağlantı kesildiğinde sonuç kontrol edilene kadar aynı işlem yeniden gönderilmez. Yönetici, Kayıt Süreleri ekranında üç saniyeyi aşan işlemlerin sürelerini görebilir. Kayıt içerikleri performans günlüğüne yazılmaz.
+
 ## Mimari ve veri yapısı
 
 - **Sunucu:** PHP 8.3+, Laravel 13.
