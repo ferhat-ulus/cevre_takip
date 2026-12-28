@@ -2,6 +2,7 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 defineOptions({ layout: PlatformLayout });
 const props = defineProps({ records: Array, history: Object, admin: Boolean, canWrite: Boolean, today: String, wasteCatalog: Object, adrEntegre: Object, canClassifyAdr: Boolean, adrCatalog: Object, adrUsers: Array, facilityView: String, statisticsView: Boolean, statisticsOnly: Boolean, vehicleStatisticsData: Object });
@@ -230,11 +231,19 @@ function save(confirmed = false) {
 }
 const editable = record => props.canWrite && record.transport_status !== 'cancelled'
     && (props.admin || dateKey(record.waste_date) >= props.today);
+const pendingNotOccurred = ref(null);
+const markingNotOccurred = ref(false);
 function markNotOccurred(record) {
-    if (!window.confirm('Taşıma gerçekleşmedi olarak işaretlenip aktif listeden çıkarılsın mı?')) return;
+    pendingNotOccurred.value = record;
+}
+function confirmNotOccurred() {
+    const record = pendingNotOccurred.value;
+    if (!record || markingNotOccurred.value) return;
+    markingNotOccurred.value = true;
     router.patch('/atik-takip/kayitlar/' + record.id + '/gerceklesmedi', {}, {
         preserveScroll: true,
-        onSuccess: () => { if (detail.value?.id === record.id) detail.value = null; },
+        onSuccess: () => { pendingNotOccurred.value = null; if (detail.value?.id === record.id) detail.value = null; },
+        onFinish: () => { markingNotOccurred.value = false; },
     });
 }
 const facilityTypes = { producer: 'Üretici tesis', processor: 'İşleme tesisi' };
@@ -561,6 +570,22 @@ const annualVehicleStats = computed(() => props.vehicleStatisticsData
 </script>
 
 <template>
+    <Dialog :open="!!pendingNotOccurred" @update:open="value => { if (!value && !markingNotOccurred) pendingNotOccurred = null }">
+        <DialogContent class="dark:bg-slate-800 dark:text-white">
+            <DialogHeader>
+                <DialogTitle>Taşımayı gerçekleşmedi olarak işaretle</DialogTitle>
+                <DialogDescription>Bu kayıt aktif listeden çıkarılacak ve gerçekleşmedi olarak işaretlenecek. Devam etmek istiyor musunuz?</DialogDescription>
+            </DialogHeader>
+            <div v-if="pendingNotOccurred" class="rounded-lg border border-slate-300 p-3 text-sm dark:border-slate-600">
+                <p class="font-semibold">{{ pendingNotOccurred.producer_name }}</p>
+                <p class="mt-1 text-slate-500 dark:text-slate-300">{{ dateLabel(pendingNotOccurred.waste_date) }} · {{ pendingNotOccurred.waste_code }}</p>
+            </div>
+            <DialogFooter>
+                <button type="button" :disabled="markingNotOccurred" class="rounded-lg border border-slate-400 px-4 py-2 text-sm" @click="pendingNotOccurred = null">Vazgeç</button>
+                <button type="button" :disabled="markingNotOccurred" class="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" @click="confirmNotOccurred">{{ markingNotOccurred ? 'İşleniyor…' : 'Gerçekleşmedi olarak işaretle' }}</button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
     <Head :title="statisticsView ? 'Araç İstatistikleri' : facilityView ? facilityTitle : 'Taşıma Kayıtları'" />
     <section v-if="statisticsView" class="space-y-5">
         <h1 class="text-2xl font-bold">Araç İstatistikleri</h1>
