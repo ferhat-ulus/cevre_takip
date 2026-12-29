@@ -73,6 +73,17 @@ class PersonalPlanVisitTransferTest extends TestCase
         ])->assertAccepted()->assertJsonPath('plan.visit_transfer_status', 'pending');
     }
 
+    public function test_facility_search_ignores_turkish_case_and_accents(): void
+    {
+        [$user] = $this->createPlan();
+        Firm::create(['id' => 'turkish-plan-test', 'consultant_user_id' => $user->id, 'data' => ['name' => 'İSTANBUL IŞIKÇI ŞİŞLİ']]);
+        $this->actingAs($user)->withSession(['active_module' => 'environment']);
+        foreach (['istanbul', 'ışıkçı', 'isikci', 'şişli', 'sisli'] as $query) {
+            $this->getJson('/api/calisma-planim/tesis-arama?q='.rawurlencode($query))
+                ->assertOk()->assertJsonFragment(['id' => 'turkish-plan-test']);
+        }
+    }
+
     private function createPlan(): array
     {
         $user = User::factory()->create(['role' => 'employee']);

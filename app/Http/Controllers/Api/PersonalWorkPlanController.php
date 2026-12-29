@@ -76,13 +76,27 @@ class PersonalWorkPlanController extends Controller
     {
         $this->ensureEnabled();
         $query = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']])['q'];
+        $needle = $this->normalizeFacilitySearch($query);
+        if (mb_strlen($needle, 'UTF-8') < 2) {
+            return response()->json(['facilities' => []]);
+        }
         $firms = Firm::query()->where('consultant_user_id', $request->user()->id)
-            ->where('data->name', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], trim($query)).'%')
-            ->orderBy('id')->limit(30)->get()
-            ->filter(fn (Firm $firm) => !in_array($firm->data['status'] ?? 'aktif', ['arsiv', 'sonlandi'], true))
+            ->select(['id', 'data'])->orderBy('id')->cursor()
+            ->filter(fn (Firm $firm) => !in_array($firm->data['status'] ?? 'aktif', ['arsiv', 'sonlandi'], true)
+                && str_contains($this->normalizeFacilitySearch($firm->data['name'] ?? ''), $needle))
             ->take(10)->map(fn (Firm $firm) => ['id' => $firm->id, 'name' => $firm->data['name'] ?? $firm->id])->values();
 
         return response()->json(['facilities' => $firms]);
+    }
+
+    private function normalizeFacilitySearch(string $value): string
+    {
+        $value = strtr(trim($value), [
+            'İ' => 'i', 'I' => 'i', 'ı' => 'i',
+            'Ç' => 'c', 'ç' => 'c', 'Ğ' => 'g', 'ğ' => 'g',
+            'Ö' => 'o', 'ö' => 'o', 'Ş' => 's', 'ş' => 's', 'Ü' => 'u', 'ü' => 'u',
+        ]);
+        return preg_replace('/\s+/u', ' ', mb_strtolower($value, 'UTF-8')) ?? $value;
     }
 
     public function transferToVisit(Request $request, PersonalWorkPlan $plan, VisitController $visits): JsonResponse
