@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Head } from '@inertiajs/vue3';
+import { Head, usePage } from '@inertiajs/vue3';
 import PortalAnnouncement from '../components/PortalAnnouncement.vue';
 
 const props = defineProps({ initialDate: { type: String, required: true }, plans: { type: Array, default: () => [] }, announcements: { type: Array, default: () => [] } });
@@ -12,6 +12,77 @@ const saving = ref(false);
 const loading = ref(false);
 const error = ref('');
 const toast = ref('');
+const currentUser = usePage().props.auth?.user;
+const isAdmin = currentUser?.role === 'admin';
+const canTransfer = isAdmin || currentUser?.module_accesses?.environment === 'advisor';
+const transferPlan = ref(null);
+const facilityQuery = ref('');
+const facilityMatches = ref([]);
+const chosenFacility = ref(null);
+const transferError = ref('');
+const transferConflict = ref('');
+const approvalNote = ref('');
+const transferring = ref(false);
+let searchTimer;
+let searchSequence = 0;
+watch(facilityQuery, (value) => {
+    clearTimeout(searchTimer);
+    const sequence = ++searchSequence;
+    facilityMatches.value = [];
+    chosenFacility.value = null;
+    if (value.trim().length < 2) return;
+    searchTimer = setTimeout(async () => {
+        try {
+            const response = await fetch(`/api/calisma-planim/tesis-arama?q=${encodeURIComponent(value.trim())}`, { headers: { Accept: 'application/json' } });
+            const data = await response.json();
+            if (sequence === searchSequence && response.ok) facilityMatches.value = data.facilities || [];
+        } catch { /* Search can be retried by typing again. */ }
+    }, 250);
+});
+function openTransfer(plan) {
+    const saved = plans.value.find(item => item.id === plan.id);
+    if (!saved) return;
+    if (['plan_date', 'plan_time', 'title', 'notes', 'facility_label'].some(key => (plan[key] || '') !== (saved[key] || ''))) {
+        error.value = 'Önce plan değişikliklerini kaydedin, ardından aktarın.';
+        return;
+    }
+    transferPlan.value = saved;
+    facilityQuery.value = plan.facility_label || '';
+    chosenFacility.value = null;
+    facilityMatches.value = [];
+    transferError.value = ''; transferConflict.value = ''; approvalNote.value = '';
+}
+async function transferVisit(override = false) {
+    if (!transferPlan.value || !chosenFacility.value || transferring.value) return;
+    if (transferConflict.value && !isAdmin && !approvalNote.value.trim()) {
+        transferError.value = 'Yöneticiye gönderilecek açıklamayı yazın.'; return;
+    }
+    transferring.value = true; transferError.value = '';
+    try {
+        const response = await fetch(`/api/calisma-planim/${transferPlan.value.id}/ziyarete-aktar`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf() },
+            body: JSON.stringify({
+                firm_id: chosenFacility.value.id, approval_note: approvalNote.value.trim() || null,
+                request_approval: Boolean(transferConflict.value && !isAdmin),
+                admin_override: Boolean(override && isAdmin),
+            }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            if (data.same_day_conflict || data.monthly_limit_conflict) transferConflict.value = data.same_day_conflict ? 'same_day' : 'monthly';
+            else transferConflict.value = '';
+            transferError.value = data.error || data.message || 'Aktarım yapılamadı.'; return;
+        }
+        if (data.plan) {
+            const index = plans.value.findIndex(item => item.id === data.plan.id);
+            if (index >= 0) plans.value.splice(index, 1, data.plan);
+            if (form.value.id === data.plan.id) form.value = { ...data.plan };
+        }
+        transferPlan.value = null;
+        showToast(data.approval_requested ? 'Ziyaret talebi yönetici onayına gönderildi.' : 'Ziyaret takvimine aktarıldı.');
+    } catch { transferError.value = 'Aktarım sırasında bağlantı hatası oluştu.'; }
+    finally { transferring.value = false; }
+}
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
 const form = ref({ id: null, plan_date: today, plan_time: '', title: '', notes: '', facility_label: '', is_completed: false });
 const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content;
@@ -165,8 +236,46 @@ loadMonth();
                 <label class="block text-sm font-semibold">Not <textarea v-model="form.notes" maxlength="2000" rows="3" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-600 dark:bg-slate-900" placeholder="Kendin için kısa bir hatırlatma"></textarea></label>
                 <label class="block text-sm font-semibold">Tesis (isteğe bağlı)<input v-model="form.facility_label" maxlength="180" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-600 dark:bg-slate-900" placeholder="Yalnızca kişisel not olarak kullanılır"></label>
                 <label v-if="form.id" class="flex items-center gap-2 text-sm"><input v-model="form.is_completed" type="checkbox" class="h-4 w-4 accent-emerald-600">Tamamlandı</label>
+                <div v-if="form.id" class="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <p v-if="form.visit_transfer_status === 'transferred'" class="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Ziyaret takvimine aktarıldı</p>
+                    <p v-else-if="form.visit_transfer_status === 'pending'" class="text-sm font-semibold text-amber-700 dark:text-amber-300">Ziyaret için yönetici onayı bekleniyor</p>
+                    <template v-else>
+                        <button v-if="canTransfer" type="button" class="rounded-lg border border-indigo-400 px-3 py-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300" @click="openTransfer(form)">Ziyaret takvimine aktar</button>
+                        <p class="mt-1 text-xs text-slate-500">Tesis seçerek ziyaret kurallarına göre aktarabilirsiniz.</p>
+                    </template>
+                </div>
                 <p v-if="error" class="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{{ error }}</p>
                 <div class="flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-700"><button v-if="form.id" type="button" class="text-sm font-semibold text-red-600" @click="removePlan(form)">Planı sil</button><span v-else></span><div class="flex gap-2"><button type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600" @click="showForm = false">Vazgeç</button><button type="submit" :disabled="saving" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{{ saving ? 'Kaydediliyor…' : 'Kaydet' }}</button></div></div>
+            </form>
+        </div>
+        <div v-if="transferPlan" class="fixed inset-0 z-[55] grid place-items-center overflow-y-auto bg-slate-950/60 p-4" @click.self="!transferring && (transferPlan = null)">
+            <form class="my-auto w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-[#1e293b]" @submit.prevent="transferVisit(false)">
+                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Ziyaret takvimine aktar</h2>
+                <p class="text-sm text-slate-500">{{ transferPlan.title }} · {{ dateLabel(transferPlan.plan_date, { day: 'numeric', month: 'long', year: 'numeric' }) }}</p>
+                <label class="block text-sm font-semibold">Tesis ara
+                    <input v-model="facilityQuery" autocomplete="off" placeholder="Tesis adının bir kısmını yazın"
+                           class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal dark:border-slate-600 dark:bg-slate-900">
+                </label>
+                <div v-if="facilityMatches.length && !chosenFacility" class="max-h-44 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-600">
+                    <button v-for="facility in facilityMatches" :key="facility.id" type="button"
+                            class="block w-full px-3 py-2 text-left text-sm hover:bg-indigo-50 dark:hover:bg-slate-700"
+                            @click="chosenFacility = facility; transferConflict = ''; transferError = ''">{{ facility.name }}</button>
+                </div>
+                <p v-if="chosenFacility" class="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Seçilen tesis · {{ chosenFacility.name }}</p>
+                <p v-else class="text-xs text-slate-500">Yalnızca size atanmış aktif tesisler listelenir.</p>
+                <label v-if="transferConflict && !isAdmin" class="block text-sm font-semibold">Yöneticiye açıklama *
+                    <textarea v-model="approvalNote" required maxlength="2000" rows="3" class="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal dark:border-slate-600 dark:bg-slate-900"></textarea>
+                </label>
+                <p v-if="transferError" role="alert" class="text-sm text-rose-700 dark:text-rose-300">{{ transferError }}</p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <button type="button" :disabled="transferring" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-600" @click="transferPlan = null; facilityQuery = ''">Vazgeç</button>
+                    <button v-if="transferConflict === 'same_day' && isAdmin" type="button" :disabled="transferring || !chosenFacility"
+                            class="rounded-lg bg-amber-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" @click="transferVisit(true)">Çakışmayı onayla ve aktar</button>
+                    <button v-else type="submit" :disabled="transferring || !chosenFacility"
+                            class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                        {{ transferring ? 'İşleniyor…' : transferConflict && !isAdmin ? 'Yöneticiye gönder' : 'Aktar' }}
+                    </button>
+                </div>
             </form>
         </div>
         <div v-if="toast" class="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-xl border border-emerald-700 bg-emerald-950 px-4 py-2 text-sm text-emerald-100 shadow-lg">{{ toast }}</div>

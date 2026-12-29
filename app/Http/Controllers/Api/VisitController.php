@@ -306,7 +306,7 @@ class VisitController extends Controller
                     'ip_address' => $request->ip(),
                 ]);
 
-                return response()->json(['ok' => true, 'approval_requested' => true], 202);
+                return response()->json(['ok' => true, 'approval_requested' => true, 'approval_id' => $approval->id], 202);
             }
 
             if (!($user->role === 'admin' && $request->boolean('admin_override'))) {
@@ -379,7 +379,7 @@ class VisitController extends Controller
                 'ip_address' => $request->ip(),
             ]);
 
-            return response()->json(['ok' => true, 'approval_requested' => true, 'request_type' => 'monthly_override'], 202);
+            return response()->json(['ok' => true, 'approval_requested' => true, 'request_type' => 'monthly_override', 'approval_id' => $approval->id], 202);
         }
 
         if ($request->boolean('request_approval')) {
@@ -392,7 +392,7 @@ class VisitController extends Controller
             $sameDayOverride = (bool) $currentConflict && $user->role === 'admin' && $request->boolean('admin_override');
             if ($currentConflict && !$sameDayOverride) return ['conflict' => $currentConflict];
 
-            Visit::create([
+            $visit = Visit::create([
                 'firm_id' => $request->firm_id,
                 'user_id' => $userId,
                 'visit_date' => $dateString,
@@ -409,7 +409,7 @@ class VisitController extends Controller
                 'ip_address' => $request->ip(),
             ]);
 
-            return ['same_day_override' => $sameDayOverride];
+            return ['same_day_override' => $sameDayOverride, 'visit_id' => $visit->id];
         });
 
         if (isset($created['conflict'])) {
@@ -420,7 +420,7 @@ class VisitController extends Controller
             ], 409);
         }
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'visit_id' => $created['visit_id']]);
     }
 
     public function decideApproval(Request $request, int $id, string $decision)

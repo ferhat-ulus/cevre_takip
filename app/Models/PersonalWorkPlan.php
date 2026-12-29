@@ -23,4 +23,14 @@ class PersonalWorkPlan extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    public function visit(): BelongsTo
+    {
+        return $this->belongsTo(Visit::class);
+    }
+
+    public function visitApproval(): BelongsTo
+    {
+        return $this->belongsTo(VisitApprovalRequest::class, 'visit_approval_id');
+    }
 }

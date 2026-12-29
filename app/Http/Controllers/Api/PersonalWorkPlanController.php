@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\PersonalWorkPlan;
+use App\Models\Firm;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
@@ -70,6 +72,66 @@ class PersonalWorkPlanController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function searchFacilities(Request $request): JsonResponse
+    {
+        $this->ensureEnabled();
+        $query = $request->validate(['q' => ['required', 'string', 'min:2', 'max:100']])['q'];
+        $firms = Firm::query()->where('consultant_user_id', $request->user()->id)
+            ->where('data->name', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], trim($query)).'%')
+            ->orderBy('id')->limit(30)->get()
+            ->filter(fn (Firm $firm) => !in_array($firm->data['status'] ?? 'aktif', ['arsiv', 'sonlandi'], true))
+            ->take(10)->map(fn (Firm $firm) => ['id' => $firm->id, 'name' => $firm->data['name'] ?? $firm->id])->values();
+
+        return response()->json(['facilities' => $firms]);
+    }
+
+    public function transferToVisit(Request $request, PersonalWorkPlan $plan, VisitController $visits): JsonResponse
+    {
+        $this->ensureEnabled();
+        abort_unless((int) $plan->user_id === (int) $request->user()->id, 404);
+        $input = $request->validate([
+            'firm_id' => ['required', 'string', 'exists:firms,id'],
+            'approval_note' => ['nullable', 'string', 'max:2000'],
+            'request_approval' => ['sometimes', 'boolean'],
+            'admin_override' => ['sometimes', 'boolean'],
+        ]);
+
+        return DB::transaction(function () use ($request, $plan, $input, $visits) {
+            $locked = PersonalWorkPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            $approval = $locked->visitApproval;
+            if ($locked->visit_id || ($approval && ($approval->status === 'pending' || ($approval->status === 'approved' && $approval->visit_id)))) {
+                return response()->json(['error' => 'Bu plan zaten aktarıldı veya yönetici onayını bekliyor.'], 409);
+            }
+            $firm = Firm::query()->findOrFail($input['firm_id']);
+            abort_unless((int) $firm->consultant_user_id === (int) $request->user()->id, 403, 'Yalnızca size atanmış tesisleri aktarabilirsiniz.');
+            abort_if(in_array($firm->data['status'] ?? 'aktif', ['arsiv', 'sonlandi'], true), 422, 'Arşivdeki tesis aktarılamaz.');
+
+            $notes = trim((string) $locked->notes);
+            if (!empty($input['approval_note'])) {
+                $notes = trim($notes."\nYöneticiye açıklama: ".$input['approval_note']);
+            }
+            $visitRequest = Request::create('/api/visits', 'POST', [
+                'firm_id' => $firm->id,
+                'user_id' => $request->user()->id,
+                'visit_date' => $locked->plan_date->format('Y-m-d'),
+                'title' => $locked->title,
+                'notes' => $notes !== '' ? $notes : null,
+                'request_approval' => $request->boolean('request_approval'),
+                'admin_override' => $request->boolean('admin_override'),
+            ], [], [], ['REMOTE_ADDR' => $request->ip(), 'HTTP_ACCEPT' => 'application/json']);
+            $visitRequest->setUserResolver(fn () => $request->user());
+            $response = $visits->store($visitRequest);
+            $result = $response->getData(true);
+            if ($response->isSuccessful() && !empty($result['ok'])) {
+                $locked->visit_id = $result['visit_id'] ?? null;
+                $locked->visit_approval_id = $result['approval_id'] ?? null;
+                $locked->save();
+                $result['plan'] = $this->serialize($locked->fresh());
+            }
+            return response()->json($result, $response->getStatusCode());
+        });
+    }
+
     private function validatePlan(Request $request, bool $partial = false): array
     {
         $rules = [
@@ -89,7 +151,7 @@ class PersonalWorkPlanController extends Controller
 
     private function plansFor(Request $request, string $from, string $to): array
     {
-        return $request->user()->personalWorkPlans()
+        return $request->user()->personalWorkPlans()->with('visitApproval')
             ->whereBetween('plan_date', [$from, $to])
             ->orderBy('plan_date')->orderByRaw('plan_time is null')->orderBy('plan_time')
             ->get()->map(fn (PersonalWorkPlan $plan) => $this->serialize($plan))->all();
@@ -97,6 +159,7 @@ class PersonalWorkPlanController extends Controller
 
     private function serialize(PersonalWorkPlan $plan): array
     {
+        $approval = $plan->visitApproval;
         return [
             'id' => $plan->id,
             'plan_date' => $plan->plan_date->format('Y-m-d'),
@@ -105,6 +168,8 @@ class PersonalWorkPlanController extends Controller
             'notes' => $plan->notes,
             'facility_label' => $plan->facility_label,
             'is_completed' => (bool) $plan->is_completed,
+            'visit_transfer_status' => $plan->visit_id || ($approval?->status === 'approved' && $approval?->visit_id)
+                ? 'transferred' : ($approval?->status === 'pending' ? 'pending' : null),
         ];
     }
 

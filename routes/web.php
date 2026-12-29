@@ -252,6 +252,9 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::get('/calisma-planim', [PersonalWorkPlanController::class, 'index'])->name('work-plans.index');
     Route::get('/api/calisma-planim', [PersonalWorkPlanController::class, 'list']);
     Route::post('/api/calisma-planim', [PersonalWorkPlanController::class, 'store']);
+    Route::get('/api/calisma-planim/tesis-arama', [PersonalWorkPlanController::class, 'searchFacilities'])->middleware('module.write:environment');
+    Route::post('/api/calisma-planim/{plan}/ziyarete-aktar', [PersonalWorkPlanController::class, 'transferToVisit'])
+        ->whereNumber('plan')->middleware('module.write:environment');
     Route::put('/api/calisma-planim/{plan}', [PersonalWorkPlanController::class, 'update'])->whereNumber('plan');
     Route::delete('/api/calisma-planim/{plan}', [PersonalWorkPlanController::class, 'destroy'])->whereNumber('plan');
     Route::get('/duyurular', [\App\Http\Controllers\Api\AnnouncementController::class, 'index']);
