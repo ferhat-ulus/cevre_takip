@@ -138,6 +138,11 @@ class DashboardController extends Controller
             'consultants' => $consultants,
             'calendarReminder' => $user->role === 'admin' ? $calendar->reminder() : null,
             'visitPlanningReminder' => $this->visitPlanningReminder($user, $firmsRaw),
+            'visitPlanningExemptFirms' => $user->role === 'admin'
+                ? $firmsRaw->filter(fn (Firm $firm) => !ComplianceEngine::isEngagementClosed($firm->data)
+                    && !empty($firm->data['visitPlanningWarningExempt']))
+                    ->map(fn (Firm $firm) => ['id' => $firm->id, 'name' => $firm->data['name'] ?? $firm->id])->values()->all()
+                : [],
             'pendingVisitApprovalCount' => $user->role === 'admin'
                 ? VisitApprovalRequest::where('status', 'pending')->count()
                 : 0,
@@ -160,6 +165,7 @@ class DashboardController extends Controller
 
         $assignedFirms = $firms
             ->filter(fn (Firm $firm) => $firm->consultant_user_id && !ComplianceEngine::isEngagementClosed($firm->data))
+            ->filter(fn (Firm $firm) => $user->role !== 'admin' || empty($firm->data['visitPlanningWarningExempt']))
             ->filter(fn (Firm $firm) => $user->role === 'admin' || (int) $firm->consultant_user_id === (int) $user->id)
             ->values();
 

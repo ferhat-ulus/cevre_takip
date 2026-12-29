@@ -2,7 +2,7 @@
 import PortalAnnouncement from '../components/PortalAnnouncement.vue';
 import { facilityDisplayName } from '../lib/facilityDisplayName';
 import { computed, ref } from 'vue';
-import { Link, usePage, Head } from '@inertiajs/vue3';
+import { Link, usePage, Head, router } from '@inertiajs/vue3';
 
 const props = defineProps({
     announcements: { type: Array, default: () => [] },
@@ -12,6 +12,7 @@ const props = defineProps({
     calendarReminder: Object,
     wastewaterReminders: Array,
     visitPlanningReminder: Object,
+    visitPlanningExemptFirms: { type: Array, default: () => [] },
     pendingVisitApprovalCount: { type: Number, default: 0 },
 });
 
@@ -20,6 +21,25 @@ const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const openConsultant = ref(null);
 const showAllMissingVisits = ref(false);
 const openVisitPlanningConsultant = ref(null);
+const updatingWarningFirm = ref(null);
+const warningUpdateError = ref('');
+
+async function setWarningExemption(firm, exempt) {
+    if (!isAdmin.value || updatingWarningFirm.value) return;
+    updatingWarningFirm.value = firm.id;
+    warningUpdateError.value = '';
+    try {
+        const response = await fetch(`/api/firmalar/${encodeURIComponent(firm.id)}/takvim-uyari-muafiyeti`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content },
+            body: JSON.stringify({ exempt }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Uyarı ayarı kaydedilemedi.');
+        await new Promise(resolve => router.reload({ only: ['visitPlanningReminder', 'visitPlanningExemptFirms'], onFinish: resolve }));
+    } catch (error) { warningUpdateError.value = error.message || 'Uyarı ayarı kaydedilemedi.'; }
+    finally { updatingWarningFirm.value = null; }
+}
 
 const ozet = computed(() => ({
     gecikmis: props.stats?.overdue || 0,
@@ -96,7 +116,10 @@ const kalanSure = (days) => (days === null || days === undefined ? 'Belirsiz' : 
                     </template>
                 </div>
                 <ul v-if="showAllMissingVisits" class="mt-2 space-y-1 border-l-2 border-indigo-300 pl-3 text-xs dark:border-indigo-400/50">
-                    <li v-for="firm in visitPlanningReminder.firms" :key="firm.id">{{ facilityDisplayName(firm.name) }}</li>
+                    <li v-for="firm in visitPlanningReminder.firms" :key="firm.id" class="flex flex-wrap items-center gap-2">
+                        <span>{{ facilityDisplayName(firm.name) }}</span>
+                        <button v-if="isAdmin" type="button" :disabled="!!updatingWarningFirm" class="rounded border border-indigo-300 px-2 py-0.5 font-semibold disabled:opacity-50 dark:border-indigo-700" @click="setWarningExemption(firm, true)">Yönetici uyarısından çıkar</button>
+                    </li>
                 </ul>
                 <div v-if="isAdmin && visitPlanningReminder.consultants?.some(consultant => openVisitPlanningConsultant === consultant.id)" class="mt-2 space-y-2">
                     <ul
@@ -104,12 +127,27 @@ const kalanSure = (days) => (days === null || days === undefined ? 'Belirsiz' : 
                         :key="consultant.id"
                         class="space-y-1 border-l-2 border-indigo-300 pl-3 text-xs dark:border-indigo-400/50"
                     >
-                        <li v-for="firm in consultant.firms" :key="firm.id">{{ facilityDisplayName(firm.name) }}</li>
+                        <li v-for="firm in consultant.firms" :key="firm.id" class="flex flex-wrap items-center gap-2">
+                            <span>{{ facilityDisplayName(firm.name) }}</span>
+                            <button type="button" :disabled="!!updatingWarningFirm" class="rounded border border-indigo-300 px-2 py-0.5 font-semibold disabled:opacity-50 dark:border-indigo-700" @click="setWarningExemption(firm, true)">Yönetici uyarısından çıkar</button>
+                        </li>
                     </ul>
                 </div>
             </div>
             <Link href="/ziyaret-takvimi" class="shrink-0 rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-800">Takvime Git</Link>
         </div>
+
+        <details v-if="isAdmin && visitPlanningExemptFirms.length" class="rounded-xl border border-slate-200 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-800">
+            <summary class="cursor-pointer font-semibold">Yönetici takvim uyarısından çıkarılan tesisler · {{ visitPlanningExemptFirms.length }}</summary>
+            <p class="mt-2 text-xs text-slate-500">Bu tesisler yalnızca yönetici uyarısında gösterilmez. Ziyaret planlanabilir.</p>
+            <ul class="mt-2 space-y-2">
+                <li v-for="firm in visitPlanningExemptFirms" :key="firm.id" class="flex flex-wrap items-center justify-between gap-2">
+                    <span>{{ facilityDisplayName(firm.name) }}</span>
+                    <button type="button" :disabled="!!updatingWarningFirm" class="rounded border border-slate-300 px-2 py-1 text-xs dark:border-slate-600" @click="setWarningExemption(firm, false)">Uyarıya geri al</button>
+                </li>
+            </ul>
+        </details>
+        <p v-if="isAdmin && warningUpdateError" role="alert" class="text-sm text-rose-600 dark:text-rose-300">{{ warningUpdateError }}</p>
 
         <PortalAnnouncement v-for="announcement in announcements.filter(item => !item.acknowledgedAt)" :key="announcement.key" :announcement="announcement" />
 

@@ -623,6 +623,28 @@ class VisitController extends Controller
         ]);
     }
 
+    public function setPlanningWarningExemption(Request $request, string $firmId)
+    {
+        abort_unless($request->user()->role === 'admin', 403);
+        $validated = $request->validate(['exempt' => ['required', 'boolean']]);
+        DB::transaction(function () use ($request, $firmId, $validated) {
+            $firm = Firm::query()->lockForUpdate()->findOrFail($firmId);
+            $data = $firm->data ?? [];
+            $exempt = (bool) $validated['exempt'];
+            $data['visitPlanningWarningExempt'] = $exempt;
+            $firm->data = $data;
+            $firm->save();
+            ActivityLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'visit_planning_warning_exemption_updated',
+                'description' => ($exempt ? 'Tesis yönetici takvim uyarısından çıkarıldı: ' : 'Tesis yönetici takvim uyarısına alındı: ')
+                    . ($data['name'] ?? $firm->id),
+                'ip_address' => $request->ip(),
+            ]);
+        });
+        return response()->json(['ok' => true]);
+    }
+
     public function updateDate(Request $request, int $id)
     {
         abort_unless($request->user()->role === 'admin', 403);
