@@ -294,6 +294,7 @@ Route::middleware(['auth', 'session.current'])->group(function () {
     Route::get('/api/visits/form-data', [VisitController::class, 'getFormData']);
     Route::get('/api/visits', [VisitController::class, 'getEvents']);
     Route::post('/api/visits', [VisitController::class, 'store'])->middleware('module.write:environment');
+    Route::patch('/api/visits/{id}/date', [VisitController::class, 'updateDate'])->whereNumber('id')->middleware('admin');
     Route::post('/api/visits/{id}/completion', [VisitController::class, 'setCompletion'])
         ->whereNumber('id')->middleware('module.write:environment');
     Route::post('/api/visits/{id}/ministry-transfer', [VisitController::class, 'setMinistryTransfer'])

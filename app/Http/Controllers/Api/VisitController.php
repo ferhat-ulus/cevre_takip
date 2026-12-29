@@ -623,6 +623,44 @@ class VisitController extends Controller
         ]);
     }
 
+    public function updateDate(Request $request, int $id)
+    {
+        abort_unless($request->user()->role === 'admin', 403);
+        $validated = $request->validate([
+            'visit_date' => ['required', 'date_format:Y-m-d'],
+            'allow_conflict' => ['sometimes', 'boolean'],
+        ]);
+        $date = Carbon::parse($validated['visit_date'], BusinessCalendar::TIMEZONE);
+        if ($date->isWeekend() || $this->calendar->isBlockedDate($validated['visit_date'])) {
+            return response()->json(['error' => 'Hafta sonu veya resmi tatil için ziyaret planlanamaz.'], 422);
+        }
+
+        return DB::transaction(function () use ($request, $id, $validated) {
+            $visit = Visit::query()->lockForUpdate()->findOrFail($id);
+            User::query()->whereKey($visit->user_id)->lockForUpdate()->first();
+            $oldDate = Carbon::parse($visit->visit_date)->toDateString();
+            $newDate = $validated['visit_date'];
+            if ($oldDate === $newDate) {
+                return response()->json(['ok' => true, 'visit_date' => $newDate]);
+            }
+            $conflict = Visit::query()->where('user_id', $visit->user_id)
+                ->whereDate('visit_date', $newDate)->whereKeyNot($visit->id)->exists();
+            if ($conflict && !$request->boolean('allow_conflict')) {
+                return response()->json(['error' => 'Danışmanın bu tarihte başka bir ziyareti var.', 'conflict' => true], 409);
+            }
+            $visit->visit_date = $newDate;
+            $visit->save();
+            $firmName = $visit->firm?->data['name'] ?? 'Bilinmeyen tesis';
+            ActivityLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'visit_date_updated',
+                'description' => "Ziyaret tarihi değiştirildi: {$firmName} / {$oldDate} → {$newDate}" . ($conflict ? ' / Aynı gün çakışması yönetici tarafından onaylandı.' : ''),
+                'ip_address' => $request->ip(),
+            ]);
+            return response()->json(['ok' => true, 'visit_date' => $newDate]);
+        });
+    }
+
     public function setCompletion(Request $request, int $id)
     {
         $validated = $request->validate(['completed' => ['required', 'boolean']]);

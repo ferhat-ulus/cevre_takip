@@ -26,6 +26,11 @@ const calendarInitialDate = ref('');
 const calendarInitialView = ref('dayGridMonth');
 const isUpdatingTransfer = ref(false);
 const isUpdatingCompletion = ref(false);
+const editingVisitDate = ref(false);
+const replacementVisitDate = ref('');
+const isUpdatingVisitDate = ref(false);
+const visitDateError = ref('');
+const visitDateConflict = ref(false);
 const confirmingTransferVisitId = ref(null);
 const approvalRequests = ref([...props.approvalRequests]);
 const approvalNotices = ref([...props.approvalNotices]);
@@ -284,12 +289,49 @@ const openVisitDetails = (event) => {
         completedBy: extendedProps.completed_by || null,
     };
     showDeleteConfirm.value = false; 
+    editingVisitDate.value = false;
+    replacementVisitDate.value = date;
+    visitDateError.value = '';
+    visitDateConflict.value = false;
     deleteReason.value = '';
     deleteReasonError.value = '';
     showEventModal.value = true;
 };
 
 const handleEventClick = (info) => openVisitDetails(info.event);
+
+const saveVisitDate = async (allowConflict = false) => {
+    if (!props.isAdmin || !selectedEvent.value.id || isUpdatingVisitDate.value) return;
+    if (!replacementVisitDate.value || replacementVisitDate.value === selectedEvent.value.date) return;
+    isUpdatingVisitDate.value = true;
+    visitDateError.value = '';
+    visitDateConflict.value = false;
+    try {
+        const response = await fetch(`/api/visits/${selectedEvent.value.id}/date`, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json', 'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content,
+            },
+            body: JSON.stringify({ visit_date: replacementVisitDate.value, allow_conflict: allowConflict }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            visitDateError.value = data.error || data.message || 'Tarih kaydedilemedi.';
+            visitDateConflict.value = Boolean(data.conflict);
+            return;
+        }
+        selectedEvent.value.date = data.visit_date;
+        if (selectedEvent.value.ministryTransferStatus === 'entered') selectedEvent.value.ministryTransferStatus = 'stale';
+        editingVisitDate.value = false;
+        await fetchEvents();
+        triggerToast('Ziyaret tarihi güncellendi.', 'success');
+    } catch {
+        visitDateError.value = 'Sunucu hatası oluştu.';
+    } finally {
+        isUpdatingVisitDate.value = false;
+    }
+};
 
 const setMinistryTransfer = async (transferred, visitId = selectedEvent.value.id) => {
     if (!props.isAdmin || !visitId || isUpdatingTransfer.value) return;
@@ -836,6 +878,34 @@ onUnmounted(() => {
                     </div>
 
                     <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-lg border border-slate-100 dark:border-slate-700">
+                        <div class="mb-3">
+                            <span class="text-xs text-slate-500 dark:text-slate-400">Ziyaret tarihi:</span>
+                            <div class="mt-1 flex flex-wrap items-center gap-2">
+                                <span class="font-semibold text-slate-800 dark:text-white">{{ selectedEvent.date?.split('-').reverse().join('.') }}</span>
+                                <button v-if="isAdmin && !editingVisitDate" type="button"
+                                        class="rounded-md border border-slate-300 px-2 py-1 text-xs font-semibold hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700"
+                                        @click="editingVisitDate = true; replacementVisitDate = selectedEvent.date; visitDateError = ''; visitDateConflict = false">
+                                    Tarihi düzenle
+                                </button>
+                            </div>
+                            <form v-if="isAdmin && editingVisitDate" class="mt-2 space-y-2" @submit.prevent="saveVisitDate(false)">
+                                <input v-model="replacementVisitDate" type="date" required
+                                       class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+                                       @change="visitDateError = ''; visitDateConflict = false">
+                                <p v-if="visitDateError" role="alert" class="text-xs text-rose-600 dark:text-rose-300">{{ visitDateError }}</p>
+                                <div class="flex flex-wrap gap-2">
+                                    <button v-if="visitDateConflict" type="button" :disabled="isUpdatingVisitDate"
+                                            class="rounded-md bg-amber-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                                            @click="saveVisitDate(true)">Çakışmayı onayla ve kaydet</button>
+                                    <button v-else type="submit" :disabled="isUpdatingVisitDate || replacementVisitDate === selectedEvent.date"
+                                            class="rounded-md bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                                        {{ isUpdatingVisitDate ? 'Kaydediliyor…' : 'Tarihi kaydet' }}
+                                    </button>
+                                    <button type="button" class="rounded-md border border-slate-300 px-3 py-2 text-xs dark:border-slate-600"
+                                            @click="editingVisitDate = false">Vazgeç</button>
+                                </div>
+                            </form>
+                        </div>
                         <div class="mb-2">
                             <span class="text-xs text-slate-500 dark:text-slate-400">Tesis / Başlık:</span>
                             <div class="font-bold text-slate-800 dark:text-white text-sm">{{ selectedEvent.title }}</div>
