@@ -11,11 +11,13 @@ const accountRoleLabel = computed(() => user.value?.role === 'admin'
     : isTmgdPage.value && user.value?.module_accesses?.tmgd === 'coordinator' ? 'TMGD Koordinatörü'
         : wasteStatisticsOnly.value ? 'Atık İstatistikleri' : 'Kullanıcı');
 const isModuleSelectionPage = computed(() => page.url.split('?')[0] === '/moduller');
+const isManagementPage = computed(() => ['/yonetim/kullanicilar', '/yonetim/kayit-sureleri'].includes(page.url.split('?')[0].replace(/\/$/, '')));
+const isWriteTimingPage = computed(() => page.url.split('?')[0].replace(/\/$/, '') === '/yonetim/kayit-sureleri');
 const isWastePage = computed(() => page.url.startsWith('/atik-takip'));
 const isOfferPage = computed(() => page.url.startsWith('/teklif-takip'));
 const isTmgdPage = computed(() => page.url.startsWith('/tmgd-takip'));
 const isAccountingPage = computed(() => page.url.startsWith('/muhasebe'));
-const pageTitle = computed(() => isModuleSelectionPage.value ? 'Modül Seçimi' : isWastePage.value ? 'Atık Takip' : isOfferPage.value ? 'Teklif Takip' : isTmgdPage.value ? 'TMGD Takip' : isAccountingPage.value ? 'Muhasebe' : 'Kullanıcılar ve Erişimler');
+const pageTitle = computed(() => isModuleSelectionPage.value ? 'Modül Seçimi' : isWriteTimingPage.value ? 'Kayıt Süreleri' : isWastePage.value ? 'Atık Takip' : isOfferPage.value ? 'Teklif Takip' : isTmgdPage.value ? 'TMGD Takip' : isAccountingPage.value ? 'Muhasebe' : 'Kullanıcılar ve Erişimler');
 const pageDescription = computed(() => isModuleSelectionPage.value ? 'Çalışma alanınızı seçin' : 'Ortak sistem yönetimi');
 const isDark = ref(false);
 const isCollapsed = ref(false);
@@ -110,7 +112,7 @@ const toggleTheme = () => {
                     <Link v-for="section in [{ key: 'overview', label: 'Genel Bakış' }, { key: 'companies', label: 'Cari Firmalar' }, { key: 'cdhs', label: 'ÇDHS' }, { key: 'ced_ptd', label: 'ÇED-PTD' }, { key: 'cys_csed_pir', label: 'ÇYPS-ÇSED-PİRHS' }, { key: 'kzcdhs', label: 'KZÇDHS' }, { key: 'waste_transport', label: 'ATIK TAŞIMA' }, { key: 'd_class_treatment', label: 'D SINIFI ATSHS' }, { key: 'tmgd', label: 'TMGD' }, { key: 'project', label: 'Proje' }]" :key="section.key" :href="`/muhasebe?section=${section.key}`" :title="section.label" :class="accountingNavItemClasses(`/muhasebe?section=${section.key}`)" @click="isMobileMenuOpen = false"><svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5h16v14H4zM8 9h8m-8 4h5M8 16h3" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">{{ section.label }}</span></Link>
                     <Link href="/muhasebe/fatura-listesi" title="Fatura Listesi" :class="accountingNavItemClasses('/muhasebe/fatura-listesi')" @click="isMobileMenuOpen = false"><svg class="h-3.5 w-3.5 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3h10a2 2 0 012 2v14l-2-1-3 1-2-1-3 1-2-1V5a2 2 0 012-2zm2 5h6m-6 4h6m-6 4h3" /></svg><span v-show="!isCollapsed || isMobileMenuOpen" class="min-w-0 truncate">Fatura Listesi</span></Link>
                 </div>
-                <div v-if="isModuleSelectionPage && user?.role === 'admin'" class="space-y-1">
+                <div v-if="(isModuleSelectionPage || isManagementPage) && user?.role === 'admin'" class="space-y-1">
                     <p v-show="!isCollapsed || isMobileMenuOpen" class="flex min-h-9 items-center px-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">Yönetim</p>
                     <Link href="/yonetim/kullanicilar" title="Kullanıcılar ve Erişimler" :class="['group flex min-h-9 items-center gap-3 rounded-lg px-3 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600', isCollapsed && !isMobileMenuOpen ? 'lg:justify-center lg:px-0' : '', page.url.startsWith('/yonetim/kullanicilar') ? 'bg-brand-50 font-semibold text-brand-700 dark:bg-brand-500/10 dark:text-brand-400' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white']" @click="isMobileMenuOpen = false">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.196-2.04M17 20H7m10 0v-2c0-.653-.125-1.277-.352-1.84M7 20H2v-2a3 3 0 015.196-2.04M7 20v-2c0-.653.125-1.277.352-1.84m0 0a5.002 5.002 0 019.296 0M15 7a3 3 0 11-6 0 3 3 0 011-6 0 3 3 0 010 6" /></svg>
