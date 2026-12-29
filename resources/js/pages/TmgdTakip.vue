@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import PlatformLayout from '@/layouts/PlatformLayout.vue';
+import NameChangeConfirmation from '@/components/NameChangeConfirmation.vue';
 
 defineOptions({ layout: PlatformLayout });
 const props = defineProps({ facilities: Array, isCoordinator: Boolean, coordinatorAssigned: Boolean, consultants: Array, handoverSources: Array, years: Array, selectedYear: Number, selectedStatus: String, activeCount: Number, archivedCount: Number, handoverHistory: Array, missingEdevletCount: Number, missingEdevletVisits: Array, nameChangeRequests: { type: Array, default: () => [] } });
@@ -15,6 +16,8 @@ const handoverSaving = ref(false);
 const handoverError = ref('');
 const handoverForm = ref({ from_user_id: '', to_user_id: '', facility_ids: [], reason: '' });
 const reviewingNameChangeId = ref(null);
+const pendingNameChange = ref(null);
+const nameChangeError = ref('');
 const sourceFacilities = computed(() => props.facilities.filter(item => String(item.consultant_user_id || '') === String(handoverForm.value.from_user_id)));
 const visible = computed(() => props.facilities.filter(item => consultantFilter.value === 'all'
     || (consultantFilter.value === 'unassigned' ? !item.consultant_user_id : String(item.consultant_user_id || '') === consultantFilter.value)));
@@ -46,21 +49,28 @@ async function submitHandover() {
         handoverModal.value = false; router.visit('/tmgd-takip');
     } catch (e) { handoverError.value = e.message; } finally { handoverSaving.value = false; }
 }
-async function decideNameChange(change, decision) {
-    const verb = decision === 'approve' ? 'onaylamak' : 'reddetmek';
-    if (!window.confirm(`“${change.proposed_name}” unvan talebini ${verb} istiyor musunuz?`)) return;
+function decideNameChange(change, decision) {
+    nameChangeError.value = '';
+    pendingNameChange.value = { change, decision };
+}
+async function confirmNameChange() {
+    if (!pendingNameChange.value || reviewingNameChangeId.value !== null) return;
+    const { change, decision } = pendingNameChange.value;
     reviewingNameChangeId.value = change.id;
     try {
         const response = await fetch(`/api/tmgd/unvan-talepleri/${change.id}/${decision}`, { method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' } });
         const data = await response.json();
         if (!response.ok) throw new Error(data.message || data.error || 'Talep sonuçlandırılamadı.');
+        pendingNameChange.value = null;
         router.reload({ only: ['facilities', 'nameChangeRequests'] });
-    } catch (e) { window.alert(e.message); } finally { reviewingNameChangeId.value = null; }
+    } catch (e) { nameChangeError.value = e.message; } finally { reviewingNameChangeId.value = null; }
 }
 </script>
 
 <template>
     <Head title="TMGD Takip" />
+    <NameChangeConfirmation :pending="pendingNameChange" :busy="reviewingNameChangeId !== null" :error="nameChangeError"
+                            @cancel="pendingNameChange = null" @confirm="confirmNameChange" />
     <div class="space-y-5">
         <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-[#1e293b]">
             <div><h1 class="text-xl font-extrabold text-slate-900 dark:text-white">TMGD Takip</h1><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Tesis yükümlülükleri, ziyaret tarihleri ve işletme onayları.</p></div>

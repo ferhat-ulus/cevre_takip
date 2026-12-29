@@ -2,6 +2,7 @@
 import { facilityDisplayName } from '../lib/facilityDisplayName';
 import { ref, computed, onMounted } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import NameChangeConfirmation from '@/components/NameChangeConfirmation.vue';
 
 const props = defineProps({
     firms: Array,
@@ -48,10 +49,16 @@ const selectedFirmLogs = ref([]);
 const isLoadingLogs = ref(false);
 const selectedFirmName = ref('');
 const reviewingNameChangeId = ref(null);
+const pendingNameChange = ref(null);
+const nameChangeError = ref('');
 
-const decideNameChange = async (change, decision) => {
-    const action = decision === 'approve' ? 'onaylamak' : 'reddetmek';
-    if (!confirm(`“${change.proposed_name}” unvan değişikliği talebini ${action} istiyor musunuz?`)) return;
+const decideNameChange = (change, decision) => {
+    nameChangeError.value = '';
+    pendingNameChange.value = { change, decision };
+};
+const confirmNameChange = async () => {
+    if (!pendingNameChange.value || reviewingNameChangeId.value !== null) return;
+    const { change, decision } = pendingNameChange.value;
     reviewingNameChangeId.value = change.id;
     try {
         const response = await fetch(`/api/firm-name-change-requests/${change.id}/${decision}`, {
@@ -64,9 +71,10 @@ const decideNameChange = async (change, decision) => {
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || data.message || 'Talep sonuçlandırılamadı.');
+        pendingNameChange.value = null;
         router.reload({ only: ['firms', 'nameChangeRequests'] });
     } catch (error) {
-        alert(error.message);
+        nameChangeError.value = error.message;
     } finally {
         reviewingNameChangeId.value = null;
     }
@@ -243,6 +251,8 @@ const formatDate = (dateString) => {
 
 <template>
     <Head title="Tesisler" />
+    <NameChangeConfirmation :pending="pendingNameChange" :busy="reviewingNameChangeId !== null" :error="nameChangeError"
+                            @cancel="pendingNameChange = null" @confirm="confirmNameChange" />
 
     <div class="w-full space-y-4 relative">
         
