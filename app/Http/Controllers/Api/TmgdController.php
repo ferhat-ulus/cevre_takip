@@ -503,18 +503,22 @@ class TmgdController extends Controller
     {
         $this->authorizeFacility($request->user(), $visit->facility, true);
         $values = $request->validate([
-            'confirmation_status' => ['required', 'in:confirmed,not_confirmed,pending'],
+            'confirmation_status' => ['required', 'in:confirmed,not_confirmed,pending,expired'],
+            'confirmation_date' => ['nullable', 'required_if:confirmation_status,confirmed', 'date_format:Y-m-d', 'before_or_equal:today'],
             'confirming_contact' => ['nullable', 'string', 'max:255'], 'confirmation_note' => ['nullable', 'string', 'max:1000'],
         ]);
         if ($values['confirmation_status'] === 'confirmed' && blank($values['confirming_contact'] ?? null)) {
             throw ValidationException::withMessages(['confirming_contact' => 'Onay veren işletme yetkilisinin adı gereklidir.']);
+        }
+        if ($values['confirmation_status'] === 'confirmed' && $values['confirmation_date'] < $visit->visited_at->format('Y-m-d')) {
+            throw ValidationException::withMessages(['confirmation_date' => 'Onay tarihi ziyaret tarihinden önce olamaz.']);
         }
         if ($values['confirmation_status'] === 'not_confirmed' && blank($values['confirmation_note'] ?? null)) {
             throw ValidationException::withMessages(['confirmation_note' => 'Onay alınamadıysa kısa bir açıklama yazın.']);
         }
         $visit->update([
             'confirmation_status' => $values['confirmation_status'],
-            'confirmation_date' => $values['confirmation_status'] === 'confirmed' ? now('Europe/Istanbul')->toDateString() : null,
+            'confirmation_date' => $values['confirmation_status'] === 'confirmed' ? $values['confirmation_date'] : null,
             'confirming_contact' => $values['confirmation_status'] === 'confirmed' ? ($values['confirming_contact'] ?? null) : null,
             'confirmation_note' => $values['confirmation_note'] ?? null,
         ]);
