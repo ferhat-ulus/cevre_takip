@@ -47,11 +47,44 @@ const editingCompanyId = ref(null);
 const engagementForm = useForm({ company_id: '', service_type: 'project', title: '', started_on: '', total_net_amount: '', vat_rate: 20, withholding_type: 'none', withholding_rate: 0, installments: [{ net_amount: '', planned_on: '' }, { net_amount: '', planned_on: '' }], note: '' });
 const previousInvoicePeriod = (() => { const date = new Date(); date.setDate(1); date.setMonth(date.getMonth() - 1); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; })();
 const invoiceUpload = useForm({ period: previousInvoicePeriod, file: null, replace_period: false });
-const submitInvoiceUpload = () => invoiceUpload.post('/api/muhasebe/fatura-listesi', {
-    forceFormData: true,
-    preserveScroll: true,
-    onSuccess: () => { invoiceUpload.file = null; invoiceUpload.replace_period = false; },
-});
+const invoiceFileInput = ref(null);
+const invoiceUploading = ref(false);
+const selectInvoiceFile = (event) => {
+    invoiceUpload.file = event.target.files?.[0] ?? null;
+    invoiceUpload.clearErrors('file');
+};
+const submitInvoiceUpload = () => {
+    if (invoiceUploading.value) return;
+    invoiceUpload.clearErrors();
+    const file = invoiceFileInput.value?.files?.[0] ?? invoiceUpload.file;
+    if (!/^\d{4}-\d{2}$/.test(invoiceUpload.period || '')) {
+        invoiceUpload.setError('period', 'Fatura dönemini seçin.');
+        return;
+    }
+    if (!file) {
+        invoiceUpload.setError('file', 'Yüklenecek Excel dosyasını seçin.');
+        return;
+    }
+    if (!/\.xlsx?$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+        invoiceUpload.setError('file', '10 MB veya daha küçük bir .xlsx ya da .xls dosyası seçin.');
+        return;
+    }
+    const data = new FormData();
+    data.append('period', invoiceUpload.period);
+    data.append('file', file);
+    data.append('replace_period', invoiceUpload.replace_period ? '1' : '0');
+    invoiceUploading.value = true;
+    router.post('/api/muhasebe/fatura-listesi', data, {
+        preserveScroll: true,
+        onError: errors => invoiceUpload.setError(errors),
+        onSuccess: () => {
+            invoiceUpload.file = null;
+            invoiceUpload.replace_period = false;
+            if (invoiceFileInput.value) invoiceFileInput.value.value = '';
+        },
+        onFinish: () => { invoiceUploading.value = false; },
+    });
+};
 const engagementInstallmentCount = computed(() => engagementForm.installments.length);
 watch(() => engagementForm.withholding_type, (type) => {
     const rates = { none: 0, consulting_9_10: 90, road_freight_2_10: 20, road_service_5_10: 50, other_5_10: 50 };
@@ -339,17 +372,17 @@ const saveTopicEditor = () => {
                 <div><h2 class="font-bold">Fatura listesini yükle</h2><p class="mt-1 text-xs text-slate-400">Excel’in altı sütunu korunur. Dosyanın kendisi saklanmaz; yalnızca satırlar portala aktarılır. Arama için Muhasebe menüsündeki Fatura Listesi’ni açın.</p></div>
                 <form class="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end" @submit.prevent="submitInvoiceUpload">
                     <label class="text-xs font-semibold text-slate-300">Fatura dönemi
-                        <input v-model="invoiceUpload.period" required type="month" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
+                        <input v-model="invoiceUpload.period" type="month" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white">
                     </label>
                     <label class="text-xs font-semibold text-slate-300">Excel dosyası (.xlsx / .xls)
-                        <input required type="file" accept=".xlsx,.xls" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" @input="invoiceUpload.file = $event.target.files?.[0] || null">
+                        <input ref="invoiceFileInput" type="file" accept=".xlsx,.xls" class="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm text-slate-200 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" @change="selectInvoiceFile">
                     </label>
-                    <button :disabled="invoiceUpload.processing" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{{ invoiceUpload.processing ? 'Yükleniyor…' : 'Fatura listesini aktar' }}</button>
+                    <button :disabled="invoiceUploading" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{{ invoiceUploading ? 'Yükleniyor…' : 'Fatura listesini aktar' }}</button>
                     <label class="flex items-start gap-2 text-xs text-amber-200 md:col-span-3">
                         <input v-model="invoiceUpload.replace_period" type="checkbox" class="mt-0.5 rounded border-slate-500 bg-slate-800 text-emerald-500">
                         <span>Seçilen dönem daha önce yüklendiyse mevcut listeyi bu dosyayla yenilemeyi onaylıyorum.</span>
                     </label>
-                    <p v-if="invoiceUpload.errors.file || invoiceUpload.errors.period || invoiceUpload.errors.replace_period" class="text-xs text-rose-300 md:col-span-3">{{ invoiceUpload.errors.file || invoiceUpload.errors.period || invoiceUpload.errors.replace_period }}</p>
+                    <p v-for="(message, key) in invoiceUpload.errors" :key="key" role="alert" class="text-xs text-rose-300 md:col-span-3">{{ message }}</p>
                 </form>
             </section>
 

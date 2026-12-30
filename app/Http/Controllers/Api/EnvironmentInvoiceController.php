@@ -100,6 +100,15 @@ class EnvironmentInvoiceController extends Controller
             'period' => ['required', 'date_format:Y-m'],
             'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240'],
             'replace_period' => ['nullable', 'boolean'],
+        ], [
+            'period.required' => 'Fatura dönemi sunucuya ulaşmadı. Dönemi seçip tekrar deneyin.',
+            'period.date_format' => 'Fatura dönemi geçersiz. Ay ve yıl seçin.',
+            'file.required' => 'Excel dosyası sunucuya ulaşmadı. Dosyayı yeniden seçip tekrar deneyin.',
+            'file.uploaded' => 'Excel yüklenemedi. Dosya boyutunu kontrol edip tekrar deneyin.',
+            'file.file' => 'Geçerli bir Excel dosyası seçin.',
+            'file.mimes' => 'Yalnızca .xlsx veya .xls dosyaları yüklenebilir.',
+            'file.max' => 'Excel dosyası en fazla 10 MB olabilir.',
+            'replace_period.boolean' => 'Dönemi yenileme seçimi geçersiz. Tekrar deneyin.',
         ]);
 
         try {
